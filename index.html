@@ -13,6 +13,7 @@
   <canvas id="aurora" aria-hidden="true"></canvas>
   <canvas id="tree" aria-label="Cây thông Noel ASCII 3D đang xoay, có đèn LED, hộp quà và tuyết rơi" role="img"></canvas>
   <noscript><div class="noscript-note">Trang thiệp Giáng Sinh cần bật JavaScript để hiển thị cây thông.</div></noscript>
+
   <main class="welcome-screen" id="welcome-screen">
     <section class="welcome-card" aria-labelledby="welcome-title">
       <span class="welcome-card__eyebrow"><span aria-hidden="true">✦</span> MÙA LỄ HỘI</span>
@@ -21,7 +22,7 @@
       <form class="greeting-form" id="greeting-form">
         <label for="guest-name">Tên của bạn</label>
         <div class="greeting-form__row">
-          <input id="guest-name" name="name" type="text" maxlength="32" autocomplete="name" placeholder="Nhập tên..." required>
+          <input id="guest-name" name="name" type="text" maxlength="32" autocomplete="name" enterkeyhint="done" placeholder="Nhập tên..." required>
           <button class="greeting-submit" type="submit">
             <span>Gửi lời chúc</span>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"/></svg>
@@ -30,45 +31,95 @@
       </form>
     </section>
   </main>
-  <div class="personal-greeting" id="personal-greeting" role="status" aria-live="polite" hidden></div>
+
+  <aside class="personal-greeting" id="personal-greeting" aria-label="Lời chúc Giáng Sinh" hidden>
+    <div class="personal-greeting__card" id="greeting-toggle" role="button" tabindex="0" aria-expanded="true" aria-controls="personal-greeting-body">
+      <div class="personal-greeting__header" id="greeting-header">
+        <span class="personal-greeting__eyebrow"><span aria-hidden="true">✦</span> LỜI CHÚC GIÁNG SINH</span>
+        <span class="personal-greeting__hint" id="greeting-state-hint">Thu gọn</span>
+      </div>
+      <p class="personal-greeting__body" id="personal-greeting-body" role="status" aria-live="polite"></p>
+      <span class="personal-greeting__pill" aria-hidden="true">
+        <span class="personal-greeting__pill-star">✦</span>
+        <span>Lời chúc · Mở</span>
+      </span>
+    </div>
+  </aside>
+
   <div class="app-toast" id="app-toast" role="status" aria-live="polite" hidden></div>
+
   <div class="shortcut-backdrop" id="shortcut-overlay" hidden>
     <section class="shortcut-card" role="dialog" aria-modal="true" aria-labelledby="shortcut-title" tabindex="-1">
       <div class="shortcut-card__heading">
-        <div><span class="shortcut-card__eyebrow">THAO TÁC ẨN</span><h2 id="shortcut-title">Điều khiển cảnh</h2></div>
+        <div>
+          <span class="shortcut-card__eyebrow">THAO TÁC ẨN</span>
+          <h2 id="shortcut-title">Điều khiển cảnh</h2>
+        </div>
         <button class="shortcut-close" id="shortcut-close" type="button" aria-label="Đóng bảng thao tác">×</button>
       </div>
-      <div class="shortcut-grid">
-        <span>Space</span><small>Dừng / tiếp tục</small><span>F</span><small>Toàn màn hình</small>
-        <span>R</span><small>Mọc lại cây</small><span>L</span><small>Đổi chế độ đèn</small>
-        <span>M · N · P</span><small>Tiếng · bài kế / trước</small><span>[ · ]</span><small>Giảm / tăng âm lượng</small>
-        <span>+ · −</span><small>Phóng to / thu nhỏ</small><span>← ↑ ↓ →</span><small>Xoay / nghiêng</small>
-        <span>S · G</span><small>Tuyết · trình diễn pháo hoa</small><span>C</span><small>Đổi tông màu cảnh</small>
-        <span>H · B</span><small>Ẩn giao diện · chụp thiệp</small><span>? · Esc</span><small>Mở / đóng bảng này</small>
-        <span>Kéo · chạm</span><small>Xoay · bắn pháo hoa</small><span>Giữ · hai ngón</span><small>Nạp pháo · thu phóng / nghiêng</small>
-        <span>Nhấp đúp · cuộn</span><small>Đặt lại góc · thu phóng</small><span>Vuốt thanh nhạc</span><small>Chuyển bài trước / sau</small>
+      <div class="shortcut-groups">
+        <section class="shortcut-group" aria-labelledby="shortcut-group-kbd">
+          <h3 class="shortcut-group__title" id="shortcut-group-kbd">Bàn phím</h3>
+          <div class="shortcut-grid">
+            <span>Space</span><small>Dừng / tiếp tục cảnh</small>
+            <span>F</span><small>Toàn màn hình</small>
+            <span>R</span><small>Mọc lại cây &amp; đặt lại góc</small>
+            <span>L</span><small>Đổi chế độ đèn LED</small>
+            <span>M · N · P</span><small>Tiếng · bài kế / trước</small>
+            <span>[ · ]</span><small>Giảm / tăng âm lượng</small>
+            <span>+ · −</span><small>Phóng to / thu nhỏ</small>
+            <span>← ↑ ↓ →</span><small>Xoay &amp; nghiêng góc nhìn</small>
+            <span>S · G</span><small>Tuyết · pháo hoa nền</small>
+            <span>C</span><small>Đổi tông màu cảnh</small>
+            <span>H · B</span><small>Ẩn giao diện · lưu thiệp PNG</small>
+            <span>? · Esc</span><small>Mở / đóng bảng này</small>
+          </div>
+        </section>
+        <section class="shortcut-group" aria-labelledby="shortcut-group-ptr">
+          <h3 class="shortcut-group__title" id="shortcut-group-ptr">Chuột &amp; Cảm ứng</h3>
+          <div class="shortcut-grid">
+            <span>Kéo</span><small>Xoay &amp; nghiêng cây 3D</small>
+            <span>Chạm / Nhấp</span><small>Bắn pháo hoa tại chỗ</small>
+            <span>Chạm giữ</span><small>Nạp &amp; bắn pháo hoa lớn</small>
+            <span>Hai ngón</span><small>Thu phóng &amp; nghiêng</small>
+            <span>Nhấp đúp</span><small>Đặt lại góc nhìn</small>
+            <span>Cuộn chuột</span><small>Phóng to / thu nhỏ</small>
+            <span>Vuốt thanh nhạc</span><small>Chuyển bài trước / sau</small>
+            <span>Chạm lời chúc</span><small>Thu gọn / mở lời chúc</small>
+            <span>Giữ tiêu đề</span><small>Mở nhanh bảng hướng dẫn</small>
+            <span>Đúp thanh nhạc</span><small>Mở nhanh bảng hướng dẫn</small>
+          </div>
+        </section>
       </div>
       <button class="rename-trigger" id="rename-trigger" type="button">Đổi tên trên lời chúc</button>
     </section>
   </div>
+
   <section class="audio-player" id="audio-player" aria-label="Trình phát nhạc" hidden>
-    <div class="audio-player__bar">
+    <div class="audio-player__bar" id="audio-player-bar">
       <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Phát nhạc" title="Phát nhạc">
         <svg class="audio-toggle__play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.8c0-.8.9-1.3 1.6-.9l9.1 5.4a1 1 0 0 1 0 1.7l-9.1 5.4c-.7.4-1.6-.1-1.6-.9V5.8Z" fill="currentColor"/></svg>
         <svg class="audio-toggle__pause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h3.8v14H7zM13.2 5H17v14h-3.8z" fill="currentColor"/></svg>
       </button>
       <button class="audio-track-trigger" id="audio-list-toggle" type="button" aria-expanded="false" aria-controls="audio-playlist">
         <span class="audio-equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span class="audio-track-trigger__labels"><span class="audio-track-trigger__eyebrow">NHẠC NỀN</span><span class="audio-track-trigger__title" id="current-track-title">Last Christmas</span></span>
+        <span class="audio-track-trigger__labels">
+          <span class="audio-track-trigger__eyebrow">NHẠC NỀN</span>
+          <span class="audio-track-trigger__title" id="current-track-title">Last Christmas</span>
+        </span>
         <svg class="audio-track-trigger__chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"/></svg>
       </button>
     </div>
     <div class="audio-playlist" id="audio-playlist" hidden>
-      <div class="audio-playlist__heading"><span>Âm thanh</span><span id="audio-track-count">0 BÀI</span></div>
+      <div class="audio-playlist__heading">
+        <span>Âm thanh</span>
+        <span id="audio-track-count">0 BÀI</span>
+      </div>
       <div class="audio-track-list" id="audio-track-list" role="group" aria-label="Chọn âm thanh"></div>
     </div>
     <input class="audio-progress" id="audio-progress" type="range" min="0" max="1000" value="0" aria-label="Vị trí phát nhạc">
   </section>
+
   <audio id="holiday-music" preload="none" playsinline></audio>
   <script src="js/ui.js" defer></script>
   <script src="js/script.js" defer></script>

@@ -2,6 +2,7 @@
    - Lưới ký tự mật độ cao theo cả chiều ngang & chiều dọc
    - Chiếu sáng Blinn-Phong + Wrap Diffuse + Hemisphere AO + Fresnel Rim + Z-Fog
    - Ánh sáng động từ ngôi sao đỉnh & từng bóng LED hắt lên tán lá
+   - Hệ thống vùng an toàn (safe-zone) đồng bộ đa màn hình giữa Canvas & CSS
    - Tối ưu bằng Structure of Arrays (SoA) & 15-bit Color Cache */
 (() => {
     'use strict';
@@ -102,13 +103,138 @@
         [-1.5, -8.5, 2.0, 1.4, 2.0, -0.2, [4.8, 1.0, 2.8], [5, 5, 5], 0],
     ];
 
+    const ASCII_FONT = {
+        A:'0111010001100011111110001', C:'0111110000100001000001111',
+        E:'1111110000111101000011111', H:'1000110001111111000110001',
+        I:'1111100100001000010011111', M:'1000111011101011000110001',
+        R:'1111010001111101010010010', S:'0111110000011100000111110',
+        T:'1111100100001000010000100', Y:'1000101010001000010000100'
+    };
+    const ASCII_WIDE_LINES = ['MERRY CHRISTMAS'];
+    const ASCII_TALL_LINES = ['MERRY', 'CHRISTMAS'];
+    const TITLE_PALETTE = [[255, 76, 100], [91, 166, 255], [255, 220, 72], [255, 250, 235]];
+
     const atFol = (y, a) => 2.5 + (Math.max(y, 2.8) - 2.8) / 17.4 * 6.2 + (((a % TAU) + TAU) % TAU) / TAU * 0.3;
 
-    // ---------------------------------------------------------------- layout (lưới HD)
+    // ---------------------------------------------------------------- đo safe-area & visual viewport
+    let safeProbe = null;
+    function readSafeInsets() {
+        if (!safeProbe) {
+            safeProbe = document.createElement('div');
+            safeProbe.setAttribute('aria-hidden', 'true');
+            safeProbe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);';
+            document.body.appendChild(safeProbe);
+        }
+        const cs = getComputedStyle(safeProbe);
+        return {
+            top: parseFloat(cs.paddingTop) || 0,
+            right: parseFloat(cs.paddingRight) || 0,
+            bottom: parseFloat(cs.paddingBottom) || 0,
+            left: parseFloat(cs.paddingLeft) || 0
+        };
+    }
+
+    function syncVisualViewport() {
+        const vp = window.visualViewport;
+        const h = vp ? Math.round(vp.height) : document.documentElement.clientHeight;
+        if (h > 0) document.documentElement.style.setProperty('--vvh', h + 'px');
+    }
+    syncVisualViewport();
+
+    let audioBarMeasuredH = 64;
+    function syncAudioBarHeight() {
+        const bar = document.getElementById('audio-player-bar');
+        if (bar && bar.offsetHeight > 0) {
+            audioBarMeasuredH = bar.offsetHeight;
+            document.documentElement.style.setProperty('--audio-bar-h', audioBarMeasuredH + 'px');
+        }
+    }
+
+    // ---------------------------------------------------------------- layout (lưới HD + safe-zone đồng bộ)
     let fs, cw, chh, ASPECT, cols, rows, offx, dpr, viewportW, viewportH, scene, CH, CO, ZB;
 
+    function computeSafeMetrics(vw, vh, W, H, rowH, insets) {
+        const isMobileLandscape = vw > vh && vh <= 560;
+        const isMobilePortrait = !isMobileLandscape && vw <= 600;
+        const isTablet = !isMobileLandscape && !isMobilePortrait && vw <= 1023;
+        const isDesktop = !isMobileLandscape && !isMobilePortrait && !isTablet;
+
+        const useTwoLines = isMobilePortrait || W < 91;
+        const lines = useTwoLines ? ASCII_TALL_LINES : ASCII_WIDE_LINES;
+        let maxWidth = 0;
+        for (let l = 0; l < lines.length; l++) maxWidth = Math.max(maxWidth, lines[l].length * 6 - 1);
+        const scale = Math.min(1, (W - 4) / maxWidth);
+        const cell = Math.max(1, Math.floor(scale));
+        const lineH = 5 * cell + cell;
+        const asciiHeightRows = lines.length * lineH - cell;
+
+        const topSafePx = isMobileLandscape
+            ? Math.max(6, insets.top + 4)
+            : isMobilePortrait
+                ? Math.max(10, insets.top + 8)
+                : isTablet
+                    ? Math.max(14, insets.top + 10)
+                    : Math.max(16, insets.top + 12);
+
+        const asciiTop = Math.max(1, Math.ceil(topSafePx / rowH));
+        const asciiBottomRow = asciiTop + asciiHeightRows;
+        const asciiBottomPx = Math.round(asciiBottomRow * rowH);
+        document.documentElement.style.setProperty('--ascii-bottom', asciiBottomPx + 'px');
+
+        const starGapRows = isDesktop
+            ? Math.max(5, Math.round(H * 0.055))
+            : isTablet
+                ? Math.max(4, Math.round(H * 0.045))
+                : isMobilePortrait
+                    ? Math.max(3, Math.round(H * 0.025))
+                    : Math.max(2, Math.round(H * 0.03));
+
+        const topReserveRows = asciiBottomRow + starGapRows;
+
+        let bottomReservePx;
+        if (isMobilePortrait) {
+            const audioBottom = Math.max(12, insets.bottom + 8);
+            const barH = Math.max(58, audioBarMeasuredH);
+            const greetingH = Math.min(vh * 0.24, 192);
+            bottomReservePx = audioBottom + barH + 10 + greetingH + 6;
+        } else if (isTablet) {
+            const isTabletPortrait = vh > vw;
+            const tabletBottom = Math.max(18, insets.bottom + 12);
+            bottomReservePx = isTabletPortrait
+                ? tabletBottom + Math.min(vh * 0.22, 204) + 10
+                : tabletBottom + 36;
+        } else if (isMobileLandscape) {
+            bottomReservePx = Math.max(10, insets.bottom + 6);
+        } else {
+            bottomReservePx = Math.max(22, insets.bottom + 18);
+        }
+
+        const bottomReserveRows = Math.max(2, Math.ceil(bottomReservePx / rowH));
+        const fitDivisor = isDesktop ? 30.2 : isMobileLandscape ? 29.0 : 29.4;
+
+        return {
+            isMobileLandscape,
+            isMobilePortrait,
+            isTablet,
+            isDesktop,
+            topReserveRows,
+            bottomReserveRows,
+            fitDivisor,
+            ascii: {
+                lines,
+                maxWidth,
+                cell,
+                lineH,
+                top: asciiTop,
+                bottomRow: asciiBottomRow,
+                bottomPx: asciiBottomPx
+            }
+        };
+    }
+
     function layout() {
-        // Use the visible viewport (mobile browser chrome can change its size) and cap DPR on phones.
+        syncVisualViewport();
+        syncAudioBarHeight();
         const viewport = window.visualViewport;
         const vw = Math.max(1, Math.round(viewport ? viewport.width : document.documentElement.clientWidth));
         const vh = Math.max(1, Math.round(viewport ? viewport.height : document.documentElement.clientHeight));
@@ -129,26 +255,34 @@
         rows = Math.max(1, Math.floor(vh / chh));
         offx = (vw - cols * cw) / 2;
 
-        scene = build(cols, rows);
+        const insets = readSafeInsets();
+        const metrics = computeSafeMetrics(vw, vh, cols, rows, chh, insets);
+        scene = build(cols, rows, metrics);
         CH = new Array(cols * rows);
         CO = new Array(cols * rows);
         ZB = new Float32Array(cols * rows);
     }
 
     // ---------------------------------------------------------------- dựng cảnh chi tiết cao
-    function build(W, H) {
+    function build(W, H, metrics) {
         const rand = mulberry32(11);
         const R = (a, b) => a + rand() * (b - a);
         const pick = s => s[Math.floor(rand() * s.length)];
-        // Fit vertically first, then compress the horizontal projection on portrait screens.
-        // This keeps the tree tall and centered instead of shrinking it to the phone's narrow width.
-        const fitY = Math.max(0.3, (H - 24) / 29.6);
+
+        const usableRows = Math.max(18, H - metrics.topReserveRows - metrics.bottomReserveRows);
+        const fitY = Math.max(0.3, usableRows / metrics.fitDivisor);
         const fitX = Math.max(0.3, (W / 2 - 3) / (GR * ASPECT * 1.15));
-        const isPortrait = H > W;
-        const S = Math.min(fitY, 4.4) * (isPortrait ? 0.96 : 1);
+        const S = Math.min(fitY, 4.4);
         const horizontalScale = Math.min(1, fitX / S);
-        const liftRows = isPortrait ? Math.max(3, Math.round(H * 0.035)) : 0;
-        const sc = { W, H, S, horizontalScale, cx: W / 2, oy: H - 4 - Math.round(4.4 * S) - liftRows, srows: H - 3, strand: [], snow: [], sky: [] };
+        const oy = Math.round(H - metrics.bottomReserveRows - 4.45 * S);
+        const sc = {
+            W, H, S, horizontalScale,
+            cx: W / 2,
+            oy,
+            srows: H - 2,
+            ascii: metrics.ascii,
+            strand: [], snow: [], sky: []
+        };
 
         const raw = [];
         // kind: 0 = chiếu sáng PBR-lite đầy đủ, 1 = tự phát sáng/cố định
@@ -205,12 +339,11 @@
             const n = Math.max(14, Math.floor(TAU * 1.28 / da));
             for (const y of linspace(0, 3.6, dy)) {
                 const taper = 1.28 - y * 0.04;
-                const trunkAO = 0.45 + 0.55 * Math.max(0, 1 - y / 4.2); // càng sát tán dưới càng tối
+                const trunkAO = 0.45 + 0.55 * Math.max(0, 1 - y / 4.2);
                 for (let k = 0; k < n; k++) {
                     const a = TAU * k / n;
                     const groove = Math.sin(a * 7 + y * 2.1) + 0.45 * Math.cos(a * 13 - y * 3.5);
                     const rad = taper * (1 + 0.055 * groove);
-                    // Pháp tuyến nghiêng theo rãnh vỏ cây
                     const dGroove = 7 * Math.cos(a * 7 + y * 2.1) - 5.85 * Math.sin(a * 13 - y * 3.5);
                     const ca = Math.cos(a), sa = Math.sin(a);
                     const [nx, ny, nz] = norm(ca + sa * dGroove * 0.045, 0.06, sa - ca * dGroove * 0.045);
@@ -246,22 +379,18 @@
                     const a = off + TAU * k / n;
                     const ca = Math.cos(a), sa = Math.sin(a);
 
-                    // Tạo nhánh lớn + nhánh phụ + răng kim thông
                     const lobe = amp * Math.cos(8 * a + phase)
                                + amp * 0.46 * Math.cos(15 * a - phase * 1.3)
                                + amp * 0.20 * Math.cos(23 * a + phase * 0.7);
-                    // Đạo hàm d(lobe)/da để xoay pháp tuyến chính xác theo sườn cành
                     const dLobe = -8 * amp * Math.sin(8 * a + phase)
                                 - 15 * amp * 0.46 * Math.sin(15 * a - phase * 1.3);
                     const ridge = Math.sin(y * 6.4 + a * 3.8 + phase);
 
                     const radialJitter = R(-0.14, 0.12);
                     const r = r0 * (1 + lobe) + radialJitter + 0.08 * ridge;
-                    // Cành ngoài hơi rủ xuống theo trọng lực
                     const droop = (1 - t) * (0.28 + 0.35 * Math.max(0, lobe / (amp || 1))) * (r / (Rb || 1));
                     const py = y - droop;
 
-                    // Pháp tuyến 3D chân thực theo sườn nhánh
                     const tangTilt = Math.max(-0.65, Math.min(0.65, dLobe * 0.42));
                     const [nx, ny, nz] = norm(
                         ca + sa * tangTilt + R(-0.18, 0.18),
@@ -269,7 +398,6 @@
                         sa - ca * tangTilt + R(-0.18, 0.18)
                     );
 
-                    // Ambient Occlusion: phần trên bị tầng kế tiếp che + hốc kẽ cành + điểm thụt sâu vào trong
                     let ao = 0.76 + 0.24 * (lobe / (amp * 1.66 || 1));
                     if (ti < TIERS.length - 1 && t > 0.56) {
                         ao *= 1 - ((t - 0.56) / 0.44) * 0.62;
@@ -277,20 +405,19 @@
                     if (radialJitter < -0.04) ao *= 0.78;
                     ao = Math.max(0.24, Math.min(1.0, ao));
 
-                    // Phối màu xanh thông 3 lớp + tuyết chỉ đọng ở mặt trên đầu cành đón trời
                     const isSnowTip = (ny > 0.52 && lobe > amp * 0.18 && (ti === TIERS.length - 1 || t < 0.62) && rand() < 0.11);
                     let rgb, spec = 0.18, shine = 1, rim = 0.34, rampId = Math.floor(rand() * 4);
                     if (isSnowTip) {
                         rgb = [232, 240, 255];
                         spec = 0.45; shine = 2; rim = 0.45; rampId = 7;
                     } else if (lobe > amp * 0.52 || ridge > 0.58) {
-                        rgb = [106, 238, 102]; // đọt xanh non ngoài cùng
+                        rgb = [106, 238, 102];
                         spec = 0.24; rim = 0.44;
                     } else if (lobe < -amp * 0.32 || ridge < -0.45) {
-                        rgb = [26, 148, 70];   // xanh lục sâu trong kẽ cành
+                        rgb = [26, 148, 70];
                         spec = 0.10; rim = 0.20;
                     } else {
-                        rgb = [46, 206, 78];   // xanh thông chủ đạo
+                        rgb = [46, 206, 78];
                     }
 
                     add(r * ca, py, r * sa, nx, ny, nz, rgb, ao, spec, shine, rim, 0.26, rampId, 0, 0, atFol(y, a));
@@ -336,7 +463,6 @@
                 const rrgb = rib.map(v => Math.round(v * 51));
                 const cy = Math.cos(yaw), sy = Math.sin(yaw), hw = w / 2, hd = d / 2, rw = 0.24, t0 = 0.95 + bi * 0.15 + (y0 ? 0.5 : 0);
                 const put = (lx, ly, lz, nx, ny, nz, ribbon) => {
-                    // Càng gần đáy hộp quà càng có AO nhẹ tiếp đất
                     const baseAO = 0.68 + 0.32 * Math.min(1, ly / (h * 0.6 + 0.01));
                     add(
                         cx + lx * cy + lz * sy, y0 + ly, cz - lx * sy + lz * cy,
@@ -462,7 +588,7 @@
         // Tuyết rơi đa tầng chiều sâu (tỉ lệ theo độ phân giải lưới)
         const snowScale = Math.max(0.85, sc.srows / 70);
         for (let i = 0, ns = Math.max(90, Math.floor(W * H / 38)); i < ns; i++) {
-            const depth = rand(); // 0 = xa, 1 = gần
+            const depth = rand();
             const vy = (0.12 + depth * 0.58) * snowScale;
             sc.snow.push({
                 x: R(0, W), y: R(0, sc.srows), vy, depth, ph: R(0, TAU),
@@ -643,7 +769,6 @@
             if (t - atq < 0.26) {
                 CH[i] = '*'; CO[i] = '#f2fff3';
             } else {
-                // Chọn ký tự ASCII theo độ sáng kết hợp cường độ màu (giúp xanh/đỏ đậm vẫn dùng đủ dải ký tự)
                 const maxC = cr > cg ? (cr > cb ? cr : cb) : (cg > cb ? cg : cb);
                 const lum = cr * 0.299 + cg * 0.587 + cb * 0.114;
                 const val = (maxC * 0.56 + lum * 0.44) * 0.00392157;
@@ -768,26 +893,9 @@
         }
     }
 
-    const ASCII_FONT = {
-        A:'0111010001100011111110001', C:'0111110000100001000001111',
-        E:'1111110000111101000011111', H:'1000110001111111000110001',
-        I:'1111100100001000010011111', M:'1000111011101011000110001',
-        R:'1111010001111101010010010', S:'0111110000011100000111110',
-        T:'1111100100001000010000100', Y:'1000101010001000010000100'
-    };
-    const ASCII_WIDE_LINES = ['MERRY CHRISTMAS'];
-    const ASCII_TALL_LINES = ['MERRY', 'CHRISTMAS'];
-    const TITLE_PALETTE = [[255, 76, 100], [91, 166, 255], [255, 220, 72], [255, 250, 235]];
     function drawAsciiGreeting(W, H, t) {
-        if (t < STAR_AT) return;
-        const narrow = W < 91;
-        const lines = narrow ? ASCII_TALL_LINES : ASCII_WIDE_LINES;
-        let maxWidth = 0;
-        for (let l = 0; l < lines.length; l++) maxWidth = Math.max(maxWidth, lines[l].length * 6 - 1);
-        const scale = Math.min(1, (W - 2) / maxWidth);
-        const cell = Math.max(1, Math.floor(scale));
-        const lineH = 5 * cell + cell;
-        const top = Math.max(1, Math.floor(H * .015));
+        if (t < STAR_AT || !scene || !scene.ascii) return;
+        const { lines, maxWidth, cell, lineH, top } = scene.ascii;
         const time = t - STAR_AT;
         const reveal = Math.min(maxWidth + 2, time * (maxWidth / 1.45));
         for (let l = 0; l < lines.length; l++) {
@@ -820,6 +928,7 @@
             }
         }
     }
+
     function drawChargeRing(W, H) {
         if (pointers.size !== 1) return;
         const p = pointers.values().next().value;
@@ -833,6 +942,7 @@
             if (x >= 0 && x < W && y >= 0 && y < H) { CH[y * W + x] = '.:*@*:. :*@*:'[i]; CO[y * W + x] = elapsed > 520 ? '#fff8e8' : '#f3d98b'; }
         }
     }
+
     function drawMeteor(W, H) {
         if (meteorLife <= 0) return;
         for (let i = 5; i >= 0; i--) {
@@ -867,7 +977,7 @@
         for (let i = 0; i < n; i++) {
             const a = type === 1 ? TAU * i / n : Math.random() * TAU;
             const sp = (type === 1 ? 17 : type === 2 ? rnd(8, 22) : rnd(3, 26) * Math.random() + 4) * sc;
-            const heartX = 16 * Math.pow(Math.sin(a), 3), heartY = 13 * Math.cos(a) - 5 * Math.cos(2*a) - 2 * Math.cos(3*a) - Math.cos(4*a);
+            const heartX = 16 * Math.pow(Math.sin(a), 3), heartY = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
             const vx = type === 3 ? heartX * .85 * sc : Math.cos(a) * sp * ASPECT;
             const vy = type === 3 ? -heartY * .85 * sc : Math.sin(a) * sp;
             addSpark(x, y, vx, vy, type === 2 ? rnd(1.6, 2.6) : rnd(1.0, 1.9), (type === 2 ? 14 : 8) * sc, i % 3 ? c : c2);
@@ -917,13 +1027,15 @@
     let paused = false, angle = 0, last = performance.now(), clock = 0, fpsSmooth = 60, qualityChangedAt = 0, starBurstDone = false;
     let meteorWait = 13, meteorLife = 0, meteorX = 0, meteorY = 0, meteorVX = 0, meteorVY = 0;
     let dragging = false, velocityX = 0, velocityY = 0, frameId = 0, lastAurora = 0;
-    let pointerMoved = false, lastTapAt = 0, resetView = false, targetAngle = 0, targetPitch = pitch;
+    let lastTapAt = 0, targetAngle = 0, targetPitch = pitch;
     const pointers = new Map();
     let pinchBase = 0, pinchZoom = 1, pinchY = 0, pinchPitch = pitch;
     const queueFrame = () => { if (sceneStarted && !document.hidden && !frameId) frameId = requestAnimationFrame(frame); };
     const storage = app.ui.storage;
+    const isCoarsePointer = app.ui.isCoarsePointer;
     paletteIndex = Math.max(0, Math.min(3, Number(storage.get('palette')) || 0));
     for (let i = 0; i < 3; i++) tintCurrent[i] = tintTarget[i] = PALETTES[paletteIndex][i];
+
     function saveGreetingCard() {
         if (!sceneStarted) return;
         const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height;
@@ -945,14 +1057,29 @@
             setTimeout(() => URL.revokeObjectURL(url), 1500); showToast('Đã lưu thiệp PNG');
         }, 'image/png');
     }
+
     const toastEl = document.getElementById('app-toast');
-    const showToast = message => app.ui.toast(toastEl, message);
+    const showToast = (message, duration) => app.ui.toast(toastEl, message, duration);
     const overlay = document.getElementById('shortcut-overlay');
     const shortcutCard = overlay?.querySelector('.shortcut-card');
     let helpReturnFocus = null;
     cv.tabIndex = 0;
-    const openHelp = () => { helpReturnFocus = document.activeElement; overlay.hidden = false; shortcutCard.focus(); };
-    const closeHelp = () => { overlay.hidden = true; if (helpReturnFocus?.focus) helpReturnFocus.focus({ preventScroll: true }); else cv.focus({ preventScroll: true }); };
+
+    const openHelp = () => {
+        if (!overlay) return;
+        helpReturnFocus = document.activeElement;
+        overlay.hidden = false;
+        shortcutCard?.focus({ preventScroll: true });
+    };
+    const closeHelp = () => {
+        if (!overlay) return;
+        overlay.hidden = true;
+        if (helpReturnFocus && helpReturnFocus.focus && document.contains(helpReturnFocus)) {
+            helpReturnFocus.focus({ preventScroll: true });
+        } else {
+            cv.focus({ preventScroll: true });
+        }
+    };
     document.getElementById('shortcut-close')?.addEventListener('click', closeHelp);
     overlay?.addEventListener('click', e => { if (e.target === overlay) closeHelp(); });
     document.getElementById('rename-trigger')?.addEventListener('click', () => {
@@ -960,6 +1087,7 @@
         const welcome = document.getElementById('welcome-screen');
         welcome.hidden = false; welcome.classList.remove('is-leaving');
         document.body.classList.add('awaiting-name');
+        syncVisualViewport();
         guestNameInput.value = guestNameInput.value || storage.get('name') || '';
         guestNameInput.focus();
     });
@@ -969,7 +1097,8 @@
         if (overlay && !overlay.hidden) return;
         if (!sceneStarted || e.ctrlKey || e.metaKey || e.altKey) return;
         const active = document.activeElement;
-        if (active && (active.matches('input,textarea,select,button,[role="button"]') || active.isContentEditable)) return;
+        if (active && (active.matches('input,textarea,select') || active.isContentEditable)) return;
+        if (active && active.matches('button,[role="button"]') && (e.key === ' ' || e.key === 'Enter')) return;
         if (e.key === '?' || e.key === 'F1') { e.preventDefault(); openHelp(); return; }
         const key = e.key.toLowerCase();
         if (key === ' ') { e.preventDefault(); paused = !paused; showToast(paused ? 'Cảnh đã tạm dừng' : 'Cảnh tiếp tục'); }
@@ -992,7 +1121,7 @@
         else if (key === 'arrowdown') { targetPitch = Math.min(.62, targetPitch + .06); showToast('Đang nghiêng góc nhìn'); }
         else if (key === 's') { snowEnabled = !snowEnabled; showToast(snowEnabled ? 'Đã bật tuyết' : 'Đã tắt tuyết'); }
         else if (key === 'g') { showFireworks = !showFireworks; showToast(showFireworks ? 'Đã bật pháo hoa' : 'Đã tắt pháo hoa'); }
-        else if (key === 'c') { paletteIndex = (paletteIndex + 1) % PALETTES.length; for (let i = 0; i < 3; i++) tintTarget[i] = PALETTES[paletteIndex][i]; storage.set('palette', paletteIndex); showToast(['Đêm xanh','Rạng đông','Vàng ấm','Băng tuyết'][paletteIndex]); }
+        else if (key === 'c') { paletteIndex = (paletteIndex + 1) % PALETTES.length; for (let i = 0; i < 3; i++) tintTarget[i] = PALETTES[paletteIndex][i]; storage.set('palette', paletteIndex); showToast(['Đêm xanh', 'Rạng đông', 'Vàng ấm', 'Băng tuyết'][paletteIndex]); }
         else if (key === 'h') { document.body.classList.toggle('ui-hidden'); showToast(document.body.classList.contains('ui-hidden') ? 'Đã ẩn giao diện' : 'Đã hiện giao diện'); }
         else if (key === 'b') { saveGreetingCard(); }
         else return;
@@ -1006,8 +1135,17 @@
     };
     cv.addEventListener('pointerdown', e => {
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, at: performance.now(), charged: false });
-        if (pointers.size === 1) { dragging = false; pointerMoved = false; velocityX = velocityY = 0; lastX = e.clientX; lastY = e.clientY; }
-        else if (pointers.size === 2) { velocityX = velocityY = 0; pinchBase = pointerDistance(); pinchZoom = zoomTarget; pinchY = (Array.from(pointers.values())[0].y + Array.from(pointers.values())[1].y) / 2; pinchPitch = targetPitch; }
+        if (pointers.size === 1) {
+            dragging = false;
+            velocityX = velocityY = 0;
+        } else if (pointers.size === 2) {
+            velocityX = velocityY = 0;
+            pinchBase = pointerDistance();
+            pinchZoom = zoomTarget;
+            const pts = Array.from(pointers.values());
+            pinchY = (pts[0].y + pts[1].y) / 2;
+            pinchPitch = targetPitch;
+        }
         try { cv.setPointerCapture(e.pointerId); } catch (_) {}
     });
     cv.addEventListener('pointermove', e => {
@@ -1018,9 +1156,9 @@
             const dist = pointerDistance(), points = Array.from(pointers.values()), meanY = (points[0].y + points[1].y) / 2;
             zoomTarget = Math.max(.72, Math.min(1.45, pinchZoom * dist / Math.max(1, pinchBase)));
             targetPitch = Math.max(.06, Math.min(.62, pinchPitch + (meanY - pinchY) * .003));
-            pointerMoved = true; queueFrame(); return;
+            queueFrame(); return;
         }
-        if (Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > 8) { dragging = true; pointerMoved = true; cv.classList.add('dragging'); }
+        if (Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > 8) { dragging = true; cv.classList.add('dragging'); }
         if (dragging) {
             velocityX = dx * .011; velocityY = dy * .005;
             targetAngle += velocityX; targetPitch = Math.max(.06, Math.min(.62, targetPitch + velocityY));
@@ -1030,11 +1168,19 @@
     const endPointer = e => {
         const p = pointers.get(e.pointerId); if (!p) return;
         const held = performance.now() - p.at > 520, moved = Math.hypot(p.x - p.startX, p.y - p.startY) > 8;
-        if (pointers.size === 1 && !moved) {
+        if (pointers.size === 1 && !moved && scene) {
             const now = performance.now();
-            if (held) { burst((p.x - offx) / cw, Math.min(p.y / chh, scene.srows - 2), pickC(), true); if (!reduced) navigator.vibrate?.(14); }
-            else if (now - lastTapAt < 320) { targetAngle = 0; targetPitch = .28; zoomTarget = 1; showToast('Đã đặt lại góc nhìn'); lastTapAt = 0; }
-            else { launch(p.x, p.y); lastTapAt = now; }
+            if (held) {
+                burst((p.x - offx) / cw, Math.min(p.y / chh, scene.srows - 2), pickC(), true);
+                if (!reduced) navigator.vibrate?.(14);
+            } else if (now - lastTapAt < 320) {
+                targetAngle = 0; targetPitch = .28; zoomTarget = 1;
+                showToast('Đã đặt lại góc nhìn');
+                lastTapAt = 0;
+            } else {
+                launch(p.x, p.y);
+                lastTapAt = now;
+            }
         }
         pointers.delete(e.pointerId);
         if (pointers.size === 1) {
@@ -1050,12 +1196,14 @@
 
     let resizeTimer;
     const scheduleLayout = () => {
+        syncVisualViewport();
         if (!sceneStarted) return;
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
+            syncAudioBarHeight();
             const w = Math.round(window.visualViewport?.width || document.documentElement.clientWidth);
             const h = Math.round(window.visualViewport?.height || document.documentElement.clientHeight);
-            if (!scene || Math.abs(scene.W * cw - w) < 8 && Math.abs(scene.H * chh - h) < 8) return;
+            if (!scene || Math.abs(viewportW - w) < 6 && Math.abs(viewportH - h) < 6) return;
             layout(); resizeAurora();
             drawAurora(reduced ? 0 : performance.now());
             queueFrame();
@@ -1065,9 +1213,10 @@
     addEventListener('orientationchange', scheduleLayout);
     window.visualViewport?.addEventListener('resize', scheduleLayout);
 
-    // Trình phát nhạc và danh sách lấy từ manifest trong assets/audio.
+    // ---------------------------------------------------------------- UI: Lời chúc thu gọn & Trình phát nhạc
     const holidayMusic = document.getElementById('holiday-music');
     const audioPlayer = document.getElementById('audio-player');
+    const audioPlayerBar = document.getElementById('audio-player-bar');
     const audioToggle = document.getElementById('audio-toggle');
     const audioListToggle = document.getElementById('audio-list-toggle');
     const audioPlaylist = document.getElementById('audio-playlist');
@@ -1078,16 +1227,72 @@
     const greetingForm = document.getElementById('greeting-form');
     const guestNameInput = document.getElementById('guest-name');
     const personalGreeting = document.getElementById('personal-greeting');
+    const greetingToggle = document.getElementById('greeting-toggle');
+    const personalGreetingBody = document.getElementById('personal-greeting-body');
+    const greetingStateHint = document.getElementById('greeting-state-hint');
     const audioProgress = document.getElementById('audio-progress');
+
     const params = new URLSearchParams(location.search);
     guestNameInput.value = (params.get('name') || storage.get('name') || '').slice(0, 32);
     guestNameInput.addEventListener('keydown', e => {
         if (e.key === 'Escape' && sceneStarted) {
             e.preventDefault(); welcomeScreen.hidden = true;
             document.body.classList.remove('awaiting-name');
-            audioToggle?.focus({ preventScroll: true }); queueFrame();
+            cv.focus({ preventScroll: true }); queueFrame();
         }
     });
+
+    function syncGreetingHint() {
+        if (!greetingStateHint) return;
+        greetingStateHint.textContent = isCoarsePointer() ? 'Chạm để thu gọn' : 'Thu gọn';
+    }
+    syncGreetingHint();
+
+    function setGreetingCollapsed(collapsed) {
+        if (!personalGreeting || !greetingToggle) return;
+        personalGreeting.classList.toggle('is-collapsed', collapsed);
+        greetingToggle.setAttribute('aria-expanded', String(!collapsed));
+    }
+
+    if (greetingToggle) {
+        let lpTimer = 0, lpFired = false, lpStartX = 0, lpStartY = 0;
+        const cancelLongPress = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; } };
+
+        greetingToggle.addEventListener('pointerdown', e => {
+            if (e.button && e.button !== 0) return;
+            lpFired = false;
+            lpStartX = e.clientX;
+            lpStartY = e.clientY;
+            cancelLongPress();
+            lpTimer = setTimeout(() => {
+                lpTimer = 0;
+                lpFired = true;
+                openHelp();
+                if (!reduced) navigator.vibrate?.(10);
+            }, 460);
+        });
+        greetingToggle.addEventListener('pointermove', e => {
+            if (!lpTimer) return;
+            if (Math.hypot(e.clientX - lpStartX, e.clientY - lpStartY) > 8) cancelLongPress();
+        });
+        greetingToggle.addEventListener('pointerup', cancelLongPress);
+        greetingToggle.addEventListener('pointercancel', cancelLongPress);
+        greetingToggle.addEventListener('pointerleave', cancelLongPress);
+
+        greetingToggle.addEventListener('click', () => {
+            if (lpFired) { lpFired = false; return; }
+            const sel = window.getSelection?.();
+            if (sel && sel.toString().length > 0) return;
+            setGreetingCollapsed(!personalGreeting.classList.contains('is-collapsed'));
+        });
+        greetingToggle.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setGreetingCollapsed(!personalGreeting.classList.contains('is-collapsed'));
+            }
+        });
+    }
+
     const fallbackTracks = [
         { title: 'Last Christmas', file: 'last-christmas.m4a' },
         { title: 'sound', file: 'sound.mp3' }
@@ -1096,11 +1301,23 @@
     let currentTrackIndex = Math.max(0, Math.min(1, Number(storage.get('track')) || 0));
     let greetingSubmitted = false;
 
+    const trackUrl = file => `assets/audio/${file.split(/[\\/]/).filter(part => part && part !== '..').map(encodeURIComponent).join('/')}`;
+
     if (holidayMusic && audioPlayer) {
         const savedVolume = storage.get('volume');
         const preferredVolume = savedVolume === null ? .42 : Math.max(0, Math.min(1, Number(savedVolume) || 0));
         let targetVolume = preferredVolume, analyser = null, analyserData = null, audioCtx = null;
         holidayMusic.volume = 0;
+
+        function setProgressUI(ratio) {
+            if (!audioProgress) return;
+            const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+            const pct = (clamped * 100).toFixed(2) + '%';
+            audioProgress.value = String(Math.round(clamped * 1000));
+            audioProgress.style.setProperty('--progress', pct);
+        }
+        setProgressUI(0);
+
         function setupAnalyser() {
             if (analyser || location.protocol === 'file:' || !/^https?:$/.test(location.protocol)) return;
             try {
@@ -1115,6 +1332,7 @@
                 audioCtx.resume().catch(() => {});
             } catch (_) { analyser = null; analyserData = null; }
         }
+
         audioFrameUpdate = dt => {
             const playing = !holidayMusic.paused && !holidayMusic.ended;
             const desired = playing ? targetVolume * (document.hidden ? .72 : 1) : holidayMusic.volume;
@@ -1142,9 +1360,9 @@
             currentTrackIndex = (index + audioTracks.length) % audioTracks.length;
             storage.set('track', currentTrackIndex);
             const track = audioTracks[currentTrackIndex];
-            const safeFile = track.file.split(/[\\/]/).filter(part => part && part !== '..').map(encodeURIComponent).join('/');
-            holidayMusic.src = `assets/audio/${safeFile}`;
+            holidayMusic.src = trackUrl(track.file);
             holidayMusic.load();
+            setProgressUI(0);
             renderAudioTracks();
             syncAudioPlayer();
             setupAnalyser();
@@ -1198,18 +1416,30 @@
         const closeAudioList = () => {
             audioPlaylist.hidden = true;
             audioListToggle.setAttribute('aria-expanded', 'false');
+            document.body.classList.remove('playlist-open');
+        };
+
+        const openAudioList = () => {
+            audioPlaylist.hidden = false;
+            audioListToggle.setAttribute('aria-expanded', 'true');
+            document.body.classList.add('playlist-open');
+            // Trên điện thoại dọc, tự thu gọn thẻ lời chúc để nhường không gian cho danh sách nhạc
+            if (viewportW <= 600 && viewportH > viewportW) {
+                setGreetingCollapsed(true);
+            }
         };
 
         audioToggle.addEventListener('click', () => {
             if (holidayMusic.paused || holidayMusic.ended) {
-                setupAnalyser(); holidayMusic.play().then(() => { holidayMusic.volume = Math.min(holidayMusic.volume, .03); queueFrame(); }).catch(() => showToast('Không phát được file âm thanh này'));
+                setupAnalyser();
+                holidayMusic.play().then(() => { holidayMusic.volume = Math.min(holidayMusic.volume, .03); queueFrame(); }).catch(() => showToast('Không phát được file âm thanh này'));
             } else {
                 holidayMusic.pause();
             }
         });
         audioListToggle.addEventListener('click', () => {
-            audioPlaylist.hidden = !audioPlaylist.hidden;
-            audioListToggle.setAttribute('aria-expanded', String(!audioPlaylist.hidden));
+            if (audioPlaylist.hidden) openAudioList();
+            else closeAudioList();
         });
         document.addEventListener('pointerdown', event => {
             if (!audioPlayer.contains(event.target)) closeAudioList();
@@ -1217,22 +1447,70 @@
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape') closeAudioList();
         });
+
         holidayMusic.addEventListener('play', syncAudioPlayer);
         holidayMusic.addEventListener('pause', syncAudioPlayer);
         holidayMusic.addEventListener('ended', () => { if (audioTracks.length > 1) playTrack(currentTrackIndex + 1); else syncAudioPlayer(); });
         holidayMusic.addEventListener('error', () => { syncAudioPlayer(); showToast('File âm thanh bị lỗi hoặc không được hỗ trợ'); });
-        holidayMusic.addEventListener('timeupdate', () => { if (!audioProgress || !Number.isFinite(holidayMusic.duration)) return; audioProgress.value = String(Math.round(holidayMusic.currentTime / holidayMusic.duration * 1000)); });
-        audioProgress?.addEventListener('input', () => { if (Number.isFinite(holidayMusic.duration)) holidayMusic.currentTime = Number(audioProgress.value) / 1000 * holidayMusic.duration; });
-        document.addEventListener('visibilitychange', () => { holidayMusic.volume = targetVolume * (document.hidden ? .72 : 1); if (!document.hidden) queueFrame(); });
-        let swipeStartX = 0, swipeStartY = 0;
-        audioPlayer.addEventListener('pointerdown', e => { swipeStartX = e.clientX; swipeStartY = e.clientY; });
-        audioPlayer.addEventListener('pointerup', e => {
-            const dx = e.clientX - swipeStartX, dy = e.clientY - swipeStartY;
-            if (Math.abs(dx) > 55 && Math.abs(dy) < 32) dx < 0 ? playTrack(currentTrackIndex + 1) : playTrack(currentTrackIndex - 1);
+        holidayMusic.addEventListener('loadedmetadata', () => {
+            if (Number.isFinite(holidayMusic.duration) && holidayMusic.duration > 0) {
+                setProgressUI(holidayMusic.currentTime / holidayMusic.duration);
+            } else {
+                setProgressUI(0);
+            }
         });
+        holidayMusic.addEventListener('timeupdate', () => {
+            if (!audioProgress || !Number.isFinite(holidayMusic.duration) || holidayMusic.duration <= 0) return;
+            setProgressUI(holidayMusic.currentTime / holidayMusic.duration);
+        });
+        audioProgress?.addEventListener('input', () => {
+            const ratio = Math.max(0, Math.min(1, Number(audioProgress.value) / 1000));
+            audioProgress.style.setProperty('--progress', (ratio * 100).toFixed(2) + '%');
+            if (Number.isFinite(holidayMusic.duration) && holidayMusic.duration > 0) {
+                holidayMusic.currentTime = ratio * holidayMusic.duration;
+            }
+        });
+        document.addEventListener('visibilitychange', () => { holidayMusic.volume = targetVolume * (document.hidden ? .72 : 1); if (!document.hidden) queueFrame(); });
+
+        // Vuốt ngang trên thanh nhạc để đổi bài (bỏ qua nếu bắt đầu từ #audio-progress hoặc danh sách nhạc)
+        let swipeActive = false, swipeStartX = 0, swipeStartY = 0;
+        let audioBarTapAt = 0;
+
+        audioPlayer.addEventListener('pointerdown', e => {
+            if (e.target.closest('#audio-progress, .audio-playlist')) {
+                swipeActive = false;
+                return;
+            }
+            swipeActive = true;
+            swipeStartX = e.clientX;
+            swipeStartY = e.clientY;
+        });
+        audioPlayer.addEventListener('pointerup', e => {
+            if (!swipeActive) return;
+            swipeActive = false;
+            const dx = e.clientX - swipeStartX, dy = e.clientY - swipeStartY;
+            if (Math.abs(dx) > 55 && Math.abs(dy) < 32) {
+                dx < 0 ? playTrack(currentTrackIndex + 1) : playTrack(currentTrackIndex - 1);
+                return;
+            }
+            // Chạm đúp vùng thanh nhạc (không phải nút phát hoặc thanh tua) để mở bảng hướng dẫn
+            if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && audioPlayerBar && audioPlayerBar.contains(e.target) && !e.target.closest('#audio-toggle, #audio-progress')) {
+                const now = performance.now();
+                if (now - audioBarTapAt < 320) {
+                    audioBarTapAt = 0;
+                    closeAudioList();
+                    openHelp();
+                } else {
+                    audioBarTapAt = now;
+                }
+            }
+        });
+        audioPlayer.addEventListener('pointercancel', () => { swipeActive = false; });
+
         audioActions = {
             toggle() { if (holidayMusic.paused) { setupAnalyser(); holidayMusic.play().then(() => queueFrame()).catch(() => showToast('Không phát được nhạc')); } else holidayMusic.pause(); },
-            next() { playTrack(currentTrackIndex + 1); showToast('Đã chuyển bài tiếp theo'); }, previous() { playTrack(currentTrackIndex - 1); showToast('Đã chuyển về bài trước'); },
+            next() { playTrack(currentTrackIndex + 1); showToast('Đã chuyển bài tiếp theo'); },
+            previous() { playTrack(currentTrackIndex - 1); showToast('Đã chuyển về bài trước'); },
             volume(amount) { targetVolume = Math.max(0, Math.min(1, targetVolume + amount)); holidayMusic.volume = targetVolume; storage.set('volume', targetVolume); showToast(`Âm lượng ${Math.round(targetVolume * 100)}%`); }
         };
 
@@ -1246,25 +1524,29 @@
             storage.set('name', name);
 
             const greeting = `Merry Christmas! 🎄❤️ Chúc ${name} có một mùa Giáng sinh thật an lành, ấm áp và tràn ngập niềm vui. Mong rằng những điều tốt đẹp nhất sẽ đến với bạn, mọi dự định đều thuận lợi và luôn có những người tuyệt vời đồng hành trên chặng đường phía trước. Giáng sinh vui vẻ nhé!`;
-            personalGreeting.textContent = greeting;
+            if (personalGreetingBody) personalGreetingBody.textContent = greeting;
             personalGreeting.hidden = false;
+            setGreetingCollapsed(false);
+            syncGreetingHint();
+
             welcomeScreen.classList.add('is-leaving');
             document.body.classList.add('greeting-started');
             audioPlayer.hidden = false;
             greetingSubmitted = true;
 
             if (audioTracks[currentTrackIndex]) {
-                holidayMusic.src = `assets/audio/${encodeURIComponent(audioTracks[currentTrackIndex].file)}`;
+                holidayMusic.src = trackUrl(audioTracks[currentTrackIndex].file);
                 holidayMusic.load();
+                setProgressUI(0);
             }
             setupAnalyser();
             holidayMusic.play().then(() => { holidayMusic.volume = .02; queueFrame(); }).catch(() => { syncAudioPlayer(); showToast('Nhạc chưa phát được, hãy chạm nút phát'); });
+            syncAudioBarHeight();
             startScene();
 
             setTimeout(() => { welcomeScreen.hidden = true; }, 420);
-            setTimeout(() => audioToggle.focus({ preventScroll: true }), 460);
+            setTimeout(() => cv.focus({ preventScroll: true }), 460);
             setTimeout(() => document.body.classList.remove('greeting-started'), 800);
-
         });
 
         fetch('assets/audio/playlist.json')
@@ -1281,8 +1563,9 @@
                 renderAudioTracks();
                 syncAudioPlayer();
                 if (audioTracks[currentTrackIndex].file !== selected && greetingSubmitted) {
-                    holidayMusic.src = `assets/audio/${encodeURIComponent(audioTracks[currentTrackIndex].file)}`;
+                    holidayMusic.src = trackUrl(audioTracks[currentTrackIndex].file);
                     holidayMusic.load();
+                    setProgressUI(0);
                     holidayMusic.play().catch(() => syncAudioPlayer());
                 }
             })
@@ -1328,17 +1611,21 @@
         }
         auroraCtx.restore();
     }
+
     // Pháo hoa thưa, tự xuất hiện như một phần của khung cảnh.
     function scheduleAmbientFirework() {
         if (reduced) return;
         setTimeout(() => {
-            if (showFireworks && !document.hidden && !paused) {
-                launch(innerWidth * (0.18 + Math.random() * 0.64), innerHeight * (0.15 + Math.random() * 0.34));
+            if (showFireworks && !document.hidden && !paused && scene) {
+                const topFloor = Math.max(viewportH * 0.16, (scene.ascii?.bottomPx || 70) + 18);
+                const maxY = Math.max(topFloor + 20, viewportH * 0.36);
+                launch(viewportW * (0.18 + Math.random() * 0.64), topFloor + Math.random() * (maxY - topFloor));
                 queueFrame();
             }
             scheduleAmbientFirework();
         }, 5200 + Math.random() * 5200);
     }
+
     function frame(now) {
         frameId = 0;
         if (!sceneStarted || document.hidden) return;
@@ -1356,7 +1643,9 @@
             if (!reduced && scene) {
                 if (meteorLife > 0) { meteorX += meteorVX * dt; meteorY += meteorVY * dt; meteorLife -= dt; }
                 else if ((meteorWait -= dt) <= 0) {
-                    meteorX = scene.W * (.16 + Math.random() * .68); meteorY = scene.H * (.06 + Math.random() * .2);
+                    const topRow = (scene.ascii?.bottomRow || 8) + 2;
+                    meteorX = scene.W * (.16 + Math.random() * .68);
+                    meteorY = Math.min(scene.H * .28, topRow + Math.random() * Math.max(4, scene.H * .14));
                     meteorVX = Math.max(10, scene.W * .18); meteorVY = Math.max(3, scene.H * .045);
                     meteorLife = .85; meteorWait = 14 + Math.random() * 18;
                 }
@@ -1367,7 +1656,11 @@
             }
             clock += dt;
             updateFw(dt);
-            if (!dragging) { angle += dt * (reduced ? .035 : .19); targetAngle = angle; }
+            if (!dragging) {
+                const spin = dt * (reduced ? .035 : .19);
+                angle += spin;
+                targetAngle += spin;
+            }
             audioFrameUpdate(dt);
         }
         render(clock, angle, dt * 24);
@@ -1396,16 +1689,29 @@
             resizeAurora();
             if (reduced) drawAurora(0); else lastAurora = 0;
             scheduleAmbientFirework();
-            if (storage.get('hint') !== '1') setTimeout(() => { if (sceneStarted && !document.hidden) { showToast('Nhấn ? để xem thao tác'); storage.set('hint', '1'); } }, 4000);
+            if (storage.get('hint') !== '1') {
+                setTimeout(() => {
+                    if (sceneStarted && !document.hidden) {
+                        if (isCoarsePointer()) {
+                            showToast('Kéo xoay · Chạm pháo hoa · Hai ngón thu phóng', 3400);
+                        } else {
+                            showToast('Nhấn ? để xem thao tác', 2600);
+                        }
+                        storage.set('hint', '1');
+                    }
+                }, 4000);
+            }
         }
         document.body.classList.remove('awaiting-name');
         document.body.classList.add('scene-visible');
         queueFrame();
     }
+
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) { if (frameId) cancelAnimationFrame(frameId); frameId = 0; }
         else { last = performance.now(); queueFrame(); if (reduced) drawAurora(0); }
     });
+
     if (shortcutCard) shortcutCard.addEventListener('keydown', e => {
         if (e.key !== 'Tab') return;
         const items = shortcutCard.querySelectorAll('button');
@@ -1413,6 +1719,7 @@
         if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items[items.length - 1].focus(); }
         else if (!e.shiftKey && document.activeElement === items[items.length - 1]) { e.preventDefault(); items[0].focus(); }
     });
+
     app.scene = { start: startScene, toast: showToast, queueFrame };
     app.audio = audioActions;
 })();

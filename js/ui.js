@@ -3,6 +3,7 @@
   'use strict';
   const app = window.XmasApp = window.XmasApp || {};
   let toastTimer = 0;
+  let toastHideTimer = 0;
 
   const storage = {
     get(key) {
@@ -15,19 +16,26 @@
     }
   };
 
-  function toast(element, message) {
+  function isCoarsePointer() {
+    try { return Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
+    catch (_) { return false; }
+  }
+
+  function toast(element, message, duration) {
     if (!element) return;
+    const ms = typeof duration === 'number' && duration > 0 ? duration : 2000;
+    clearTimeout(toastTimer);
+    clearTimeout(toastHideTimer);
     element.textContent = message;
     element.hidden = false;
     element.classList.remove('is-visible');
     void element.offsetWidth;
     element.classList.add('is-visible');
-    clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       element.classList.remove('is-visible');
-      setTimeout(() => { element.hidden = true; }, 250);
-    }, 1700);
+      toastHideTimer = setTimeout(() => { element.hidden = true; }, 240);
+    }, ms);
   }
 
-  app.ui = { storage, toast };
+  app.ui = { storage, toast, isCoarsePointer };
 })();
