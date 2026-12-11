@@ -3,12 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Cây thông Noel ASCII 3D tương tác với tuyết, cực quang, pháo hoa và lời chúc cá nhân.">
+  <meta name="theme-color" content="#030616">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%238bf3cd' d='M32 4 10 35h13L12 50h16v10h8V50h16L41 35h13z'/%3E%3Cpath fill='%23f3d98b' d='m32 0 3 7 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z'/%3E%3C/svg%3E">
   <title>Cây thông Noel ASCII 3D</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="awaiting-name">
   <canvas id="aurora" aria-hidden="true"></canvas>
   <canvas id="tree" aria-label="Cây thông Noel ASCII 3D đang xoay, có đèn LED, hộp quà và tuyết rơi" role="img"></canvas>
+  <noscript><div class="noscript-note">Trang thiệp Giáng Sinh cần bật JavaScript để hiển thị cây thông.</div></noscript>
   <main class="welcome-screen" id="welcome-screen">
     <section class="welcome-card" aria-labelledby="welcome-title">
       <span class="welcome-card__eyebrow"><span aria-hidden="true">✦</span> MÙA LỄ HỘI</span>
@@ -27,6 +31,26 @@
     </section>
   </main>
   <div class="personal-greeting" id="personal-greeting" role="status" aria-live="polite" hidden></div>
+  <div class="app-toast" id="app-toast" role="status" aria-live="polite" hidden></div>
+  <div class="shortcut-backdrop" id="shortcut-overlay" hidden>
+    <section class="shortcut-card" role="dialog" aria-modal="true" aria-labelledby="shortcut-title" tabindex="-1">
+      <div class="shortcut-card__heading">
+        <div><span class="shortcut-card__eyebrow">THAO TÁC ẨN</span><h2 id="shortcut-title">Điều khiển cảnh</h2></div>
+        <button class="shortcut-close" id="shortcut-close" type="button" aria-label="Đóng bảng thao tác">×</button>
+      </div>
+      <div class="shortcut-grid">
+        <span>Space</span><small>Dừng / tiếp tục</small><span>F</span><small>Toàn màn hình</small>
+        <span>R</span><small>Mọc lại cây</small><span>L</span><small>Đổi chế độ đèn</small>
+        <span>M · N · P</span><small>Tiếng · bài kế / trước</small><span>[ · ]</span><small>Giảm / tăng âm lượng</small>
+        <span>+ · −</span><small>Phóng to / thu nhỏ</small><span>← ↑ ↓ →</span><small>Xoay / nghiêng</small>
+        <span>S · G</span><small>Tuyết · trình diễn pháo hoa</small><span>C</span><small>Đổi tông màu cảnh</small>
+        <span>H · B</span><small>Ẩn giao diện · chụp thiệp</small><span>? · Esc</span><small>Mở / đóng bảng này</small>
+        <span>Kéo · chạm</span><small>Xoay · bắn pháo hoa</small><span>Giữ · hai ngón</span><small>Nạp pháo · thu phóng / nghiêng</small>
+        <span>Nhấp đúp · cuộn</span><small>Đặt lại góc · thu phóng</small><span>Vuốt thanh nhạc</span><small>Chuyển bài trước / sau</small>
+      </div>
+      <button class="rename-trigger" id="rename-trigger" type="button">Đổi tên trên lời chúc</button>
+    </section>
+  </div>
   <section class="audio-player" id="audio-player" aria-label="Trình phát nhạc" hidden>
     <div class="audio-player__bar">
       <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Phát nhạc" title="Phát nhạc">
@@ -41,10 +65,12 @@
     </div>
     <div class="audio-playlist" id="audio-playlist" hidden>
       <div class="audio-playlist__heading"><span>Âm thanh</span><span id="audio-track-count">0 BÀI</span></div>
-      <div class="audio-track-list" id="audio-track-list" role="listbox" aria-label="Chọn âm thanh"></div>
+      <div class="audio-track-list" id="audio-track-list" role="group" aria-label="Chọn âm thanh"></div>
     </div>
+    <input class="audio-progress" id="audio-progress" type="range" min="0" max="1000" value="0" aria-label="Vị trí phát nhạc">
   </section>
-  <audio id="holiday-music" loop preload="none" playsinline></audio>
-  <script src="js/script.js"></script>
+  <audio id="holiday-music" preload="none" playsinline></audio>
+  <script src="js/ui.js" defer></script>
+  <script src="js/script.js" defer></script>
 </body>
 </html>

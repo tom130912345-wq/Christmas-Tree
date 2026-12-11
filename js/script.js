@@ -23,6 +23,7 @@
     ];
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const app = window.XmasApp = window.XmasApp || {};
     const norm = (x, y, z) => { const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
 
     // Nguồn sáng chính (ánh trăng trên-trái-trước), phản xạ tuyết (dưới-phải), half-vector cho Blinn-Phong
@@ -81,6 +82,11 @@
     const LED_NORM = LED_RGB.map(([r, g, b]) => [r / 255, g / 255, b / 255]);
     const BALLS = [[235, 36, 46], [248, 195, 42], [48, 122, 248], [240, 56, 188], [248, 132, 38], [156, 68, 245], [230, 238, 255]];
     const SKY = ['#242d56', '#465694', '#899bd9', '#e2e9ff'];
+    const AURORA_BANDS = [
+        { y: .21, amp: .075, freq: 2, color: 'rgba(62,232,173,.18)' },
+        { y: .30, amp: .060, freq: 2.8, color: 'rgba(73,133,255,.16)' },
+        { y: .17, amp: .048, freq: 1.6, color: 'rgba(174,100,255,.13)' }
+    ];
 
     // [cx, cz, rộng, cao, sâu, góc xoay, màu thân (0-5), màu nơ (0-5), y nền]
     const BOXES = [
@@ -99,13 +105,14 @@
     const atFol = (y, a) => 2.5 + (Math.max(y, 2.8) - 2.8) / 17.4 * 6.2 + (((a % TAU) + TAU) % TAU) / TAU * 0.3;
 
     // ---------------------------------------------------------------- layout (lưới HD)
-    let fs, cw, chh, ASPECT, cols, rows, offx, dpr, scene, CH, CO, ZB;
+    let fs, cw, chh, ASPECT, cols, rows, offx, dpr, viewportW, viewportH, scene, CH, CO, ZB;
 
     function layout() {
         // Use the visible viewport (mobile browser chrome can change its size) and cap DPR on phones.
         const viewport = window.visualViewport;
         const vw = Math.max(1, Math.round(viewport ? viewport.width : document.documentElement.clientWidth));
         const vh = Math.max(1, Math.round(viewport ? viewport.height : document.documentElement.clientHeight));
+        viewportW = vw; viewportH = vh;
         dpr = Math.min(window.devicePixelRatio || 1, 2);
         cv.width = Math.round(vw * dpr);
         cv.height = Math.round(vh * dpr);
@@ -135,7 +142,7 @@
         const pick = s => s[Math.floor(rand() * s.length)];
         // Fit vertically first, then compress the horizontal projection on portrait screens.
         // This keeps the tree tall and centered instead of shrinking it to the phone's narrow width.
-        const fitY = Math.max(0.3, (H - 10) / 29.6);
+        const fitY = Math.max(0.3, (H - 24) / 29.6);
         const fitX = Math.max(0.3, (W / 2 - 3) / (GR * ASPECT * 1.15));
         const S = Math.min(fitY, 4.4);
         const horizontalScale = Math.min(1, fitX / S);
@@ -375,7 +382,8 @@
             sc.nBulbs = bulb + 1;
             sc.bulbAt = new Float32Array(sc.nBulbs);
             for (const b of bulbs) sc.bulbAt[b.bi] = b.at;
-            sc.on = new Uint8Array(sc.nBulbs);
+            sc.on = new Float32Array(sc.nBulbs);
+            sc.onTarget = new Float32Array(sc.nBulbs);
             sc.bcolIdx = new Uint8Array(sc.nBulbs);
         }
 
@@ -393,6 +401,12 @@
             fixedCh: new Array(n)
         };
 
+        const yBucketSize = 0.5;
+        const yBuckets = [];
+        for (let j = 0; j < bulbs.length; j++) {
+            const key = Math.floor(bulbs[j].y / yBucketSize);
+            (yBuckets[key] || (yBuckets[key] = [])).push(bulbs[j]);
+        }
         for (let i = 0; i < n; i++) {
             const p = raw[i];
             P.x[i] = p.x; P.y[i] = p.y; P.z[i] = p.z;
@@ -416,13 +430,17 @@
             // Tìm bóng LED gần nhất trong bán kính 2.5 đơn vị để tạo ánh sáng hắt cục bộ
             let bestB = -1, bestD2 = 6.25;
             if (p.kind === 0 && p.y >= 1.6) {
-                for (let j = 0; j < bulbs.length; j++) {
-                    const b = bulbs[j];
-                    const dyb = p.y - b.y;
-                    if (dyb > 2.5 || dyb < -2.5) continue;
-                    const dxb = p.x - b.x, dzb = p.z - b.z;
-                    const d2 = dxb * dxb + dyb * dyb + dzb * dzb;
-                    if (d2 < bestD2) { bestD2 = d2; bestB = b.bi; }
+                const baseBucket = Math.floor(p.y / yBucketSize);
+                for (let by = baseBucket - 5; by <= baseBucket + 5; by++) {
+                    const bucket = yBuckets[by];
+                    if (!bucket) continue;
+                    for (let j = 0; j < bucket.length; j++) {
+                        const b = bucket[j], dyb = p.y - b.y;
+                        if (dyb > 2.5 || dyb < -2.5) continue;
+                        const dxb = p.x - b.x, dzb = p.z - b.z;
+                        const d2 = dxb * dxb + dyb * dyb + dzb * dzb;
+                        if (d2 < bestD2) { bestD2 = d2; bestB = b.bi; }
+                    }
                 }
             }
             P.nearB[i] = bestB;
@@ -452,35 +470,54 @@
         // Sao trời lấp lánh
         for (let i = 0, ns = Math.floor(W * sc.srows / 120); i < ns; i++)
             sc.sky.push({ i: Math.floor(R(0, sc.srows)) * W + Math.floor(R(0, W)), ph: R(0, TAU), g: pick('.+*.') });
+        sc.nearSnowIndex = new Int32Array(sc.snow.length);
+        sc.nearSnowGlyph = new Array(sc.snow.length);
 
         return sc;
     }
 
     // ---------------------------------------------------------------- vẽ 1 khung hình
-    let pitch = 0.28, zoom = 1.0, manualLedMode = -1;
+    let pitch = 0.28, zoom = 1.0, zoomTarget = 1, manualLedMode = -1, sceneStarted = false;
+    let snowEnabled = true, showFireworks = true, paletteIndex = 0;
+    const PALETTES = [[1, 1, 1], [1.05, .84, .72], [1.1, .87, .58], [.76, .95, 1.12]];
+    const tintCurrent = [1, 1, 1], tintTarget = [1, 1, 1];
+    const LED_MODES = ['Tự động', 'Sóng đuổi', 'Cầu vồng', 'Lấp lánh', 'Vàng ấm', 'Theo nhạc'];
+    const HALO_DX = [-1, 1, 0, 0], HALO_DY = [0, 0, -1, 1];
+    let audioPulse = .12;
+    let audioActions = null, audioFrameUpdate = () => {};
 
     function render(t, ang, dtf) {
         const { W, H, S, horizontalScale, cx, oy, srows, P, strand, nBulbs, bulbAt, on, bcolIdx, sdirs, snow, sky } = scene;
-        const Sz = S * zoom, k = ASPECT * Sz * horizontalScale;
+        const introDolly = reduced ? 1 : t < 3 ? .78 + .22 * (t / 3) : 1;
+        const Sz = S * zoom * introDolly, k = ASPECT * Sz * horizontalScale;
         const c = Math.cos(ang), s = Math.sin(ang);
         const CP = Math.cos(pitch), SP = Math.sin(pitch);
         const f = Math.floor(t * 24);
+        for (let i = 0; i < 3; i++) tintCurrent[i] += (tintTarget[i] - tintCurrent[i]) * Math.min(1, dtf * .06);
 
         CH.fill(' '); CO.fill(null); ZB.fill(-1e9);
 
         // 1. Cập nhật trạng thái LED trước để dùng chiếu sáng hắt lên lá thông
-        const mode = manualLedMode >= 0 ? manualLedMode : (t < 9 ? 0 : Math.floor((t - 9) / 8) % 3);
+        const mode = manualLedMode >= 0 ? manualLedMode : (Math.floor(t / 8) % 4);
         for (let b = 0; b < nBulbs; b++) {
+            let target = 0;
             if (mode === 0) {
-                on[b] = (((b - f * 0.45) % 18) + 18) % 18 < 7 ? 1 : 0;
+                target = (((b - f * 0.45) % 18) + 18) % 18 < 7 ? 1 : 0;
                 bcolIdx[b] = (Math.floor(b / 6) + Math.floor(f / 36)) % LED_RGB.length;
             } else if (mode === 1) {
-                on[b] = 1;
+                target = 1;
                 bcolIdx[b] = (((Math.floor(b / 2 - f / 5)) % LED_RGB.length) + LED_RGB.length) % LED_RGB.length;
-            } else {
-                on[b] = (b * 7 + Math.floor(f / 6)) % 4 < 2 ? 1 : 0;
+            } else if (mode === 2) {
+                target = (b * 7 + Math.floor(f / 6)) % 4 < 2 ? 1 : 0;
                 bcolIdx[b] = (b * 3 + Math.floor(f / 24)) % LED_RGB.length;
+            } else if (mode === 3) {
+                target = .78 + .2 * Math.sin(t * 2.1 + b * .39);
+                bcolIdx[b] = 1;
+            } else {
+                target = audioPulse;
+                bcolIdx[b] = (Math.floor(b / 4) + Math.floor(audioPulse * 3)) % LED_RGB.length;
             }
+            on[b] += (target - on[b]) * (1 - Math.exp(-Math.max(.01, dtf / 24) * 8));
         }
 
         const starGlow = t >= STAR_AT ? Math.min(1, (t - STAR_AT) / 0.9) * (0.86 + 0.14 * Math.sin(t * 7.5)) : 0;
@@ -549,8 +586,8 @@
 
             // Ánh màu động hắt ra từ bóng LED gần nhất đang bật
             const nb = NEARB[q];
-            if (nb >= 0 && on[nb] && t >= bulbAt[nb]) {
-                const nw = NEARW[q];
+            if (nb >= 0 && on[nb] > .04 && t >= bulbAt[nb]) {
+                const nw = NEARW[q] * on[nb];
                 const ln = LED_NORM[bcolIdx[nb]];
                 lr += ln[0] * nw; lg += ln[1] * nw; lb += ln[2] * nw;
             }
@@ -595,6 +632,7 @@
                 cb = cb * inv + 52 * fog;
             }
 
+            cr *= tintCurrent[0]; cg *= tintCurrent[1]; cb *= tintCurrent[2];
             if (cr > 255) cr = 255; else if (cr < 0) cr = 0;
             if (cg > 255) cg = 255; else if (cg < 0) cg = 0;
             if (cb > 255) cb = 255; else if (cb < 0) cb = 0;
@@ -633,9 +671,9 @@
                 CO[i] = fresh ? '#ffffff' : lit ? col : '#2e354d';
                 if (lit && Sz >= 1.2) {
                     const rgb = LED_RGB[bcolIdx[e.bi]];
-                    const halo = rgbCol((rgb[0] * 0.72) | 0, (rgb[1] * 0.72) | 0, (rgb[2] * 0.72) | 0);
-                    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-                        const tx = sx + dx, ty = sy + dy;
+                    const halo = rgbCol((rgb[0] * on[e.bi] * 0.72) | 0, (rgb[1] * on[e.bi] * 0.72) | 0, (rgb[2] * on[e.bi] * 0.72) | 0);
+                    for (let h = 0; h < 4; h++) {
+                        const tx = sx + HALO_DX[h], ty = sy + HALO_DY[h];
                         if (tx >= 0 && tx < W && ty >= 0 && ty < srows && zz - 0.85 > ZB[ty * W + tx]) {
                             CH[ty * W + tx] = '+'; CO[ty * W + tx] = halo;
                         }
@@ -683,63 +721,145 @@
         }
 
         // 6. Tuyết rơi đa lớp chiều sâu
-        const near = [];
+        const { nearSnowIndex, nearSnowGlyph } = scene;
+        let nearCount = 0;
         for (let q = 0; q < snow.length; q++) {
+            if (!snowEnabled) continue;
             const p = snow[q];
             const sx = (((p.x | 0) % W) + W) % W, sy = p.y | 0;
             if (sy >= 0 && sy < srows) {
                 const i = sy * W + sx;
-                if (p.depth > 0.78) near.push(i, p.g);
+                if (p.depth > 0.78) { nearSnowIndex[nearCount] = i; nearSnowGlyph[nearCount++] = p.g; }
                 else if (CO[i] === null || (CH[i] === '.' && CO[i] === SKY[0])) {
                     CH[i] = p.g; CO[i] = p.depth > 0.42 ? '#c4cee8' : '#7381a6';
                 }
             }
             if (!paused) {
                 p.y += p.vy * dtf;
-                p.x += (Math.sin(t * 1.5 + p.ph) * 0.26 + 0.05) * dtf;
+                const wind = reduced ? .02 : Math.sin(t * .21) * .11 + Math.max(-.38, Math.min(.38, velocityX * 3));
+                p.x += (Math.sin(t * 1.5 + p.ph) * .2 + .03 + wind) * dtf;
                 if (p.y >= srows) { p.y = -Math.random() * 4; p.x = Math.random() * W; }
             }
         }
-        for (let q = 0; q < near.length; q += 2) { CH[near[q]] = near[q + 1]; CO[near[q]] = '#f4f8ff'; }
+        for (let q = 0; q < nearCount; q++) { CH[nearSnowIndex[q]] = nearSnowGlyph[q]; CO[nearSnowIndex[q]] = '#f4f8ff'; }
 
         // 7. Pháo hoa & chữ chúc mừng
         drawFw(W, srows);
+        drawMeteor(W, srows);
+        drawAsciiGreeting(W, H, t);
+        drawChargeRing(W, srows);
 
         // 8. Vẽ ra canvas theo từng cụm cùng màu
         ctx.clearRect(0, 0, cv.width, cv.height);
         for (let r = 0; r < H; r++) {
             const rowOff = r * W;
             let col = null, run = '', start = 0;
-            const flush = () => { if (col && run) { ctx.fillStyle = col; ctx.fillText(run, offx + start * cw, r * chh); } };
             for (let q = 0; q < W; q++) {
                 const cc = CO[rowOff + q];
-                if (cc !== col) { flush(); col = cc; start = q; run = ''; }
+                if (cc !== col) {
+                    if (col && run) { ctx.fillStyle = col; ctx.fillText(run, offx + start * cw, r * chh); }
+                    col = cc; start = q; run = '';
+                }
                 run += CH[rowOff + q];
             }
-            flush();
+            if (col && run) { ctx.fillStyle = col; ctx.fillText(run, offx + start * cw, r * chh); }
+        }
+    }
+
+    const ASCII_FONT = {
+        A:'010101111101101', C:'011100100100011', H:'101101111101101', I:'111010010010111',
+        M:'100111101101101', R:'110101110101101', S:'011100010001110', T:'111010010010010'
+    };
+    const ASCII_WIDE_LINES = ['MERRY CHRISTMAS'];
+    const ASCII_TALL_LINES = ['MERRY', 'CHRISTMAS'];
+    function drawAsciiGreeting(W, H, t) {
+        if (t < STAR_AT) return;
+        const narrow = W < 61 || window.innerWidth < 560;
+        const lines = narrow ? ASCII_TALL_LINES : ASCII_WIDE_LINES;
+        let maxWidth = 0;
+        for (let l = 0; l < lines.length; l++) maxWidth = Math.max(maxWidth, lines[l].length * 4 - 1);
+        const scale = Math.min(1, (W - 2) / maxWidth);
+        const cell = Math.max(1, Math.floor(scale));
+        const lineH = 5 * cell + cell;
+        const top = Math.max(1, Math.floor(H * .035));
+        const time = t - STAR_AT;
+        const reveal = Math.min(maxWidth + 2, time * (maxWidth / 1.45));
+        for (let l = 0; l < lines.length; l++) {
+            const text = lines[l], width = (text.length * 4 - 1) * cell;
+            const left = Math.floor((W - width) / 2);
+            const y0 = top + l * lineH;
+            for (let n = 0; n < text.length; n++) {
+                const bits = ASCII_FONT[text[n]];
+                if (!bits) continue;
+                for (let py = 0; py < 5; py++) for (let px = 0; px < 3; px++) {
+                    if (bits[py * 3 + px] !== '1') continue;
+                    const x0 = left + (n * 4 + px) * cell;
+                    const y = y0 + py * cell;
+                    const distance = Math.abs((x0 + cell / 2) - W / 2) / Math.max(1, maxWidth / 2);
+                    if (distance * (maxWidth / 2) > reveal) continue;
+                    const glint = Math.sin(time * 5 - distance * 8) > .94;
+                    const col = glint ? '#ffffff' : distance > .58 ? '#f3d98b' : '#fff8e8';
+                    for (let sy = 0; sy < cell; sy++) for (let sx = 0; sx < cell; sx++) {
+                        const xx = x0 + sx, yy = y + sy;
+                        if (xx >= 0 && xx < W && yy >= 0 && yy < H) { CH[yy * W + xx] = '#'; CO[yy * W + xx] = col; }
+                    }
+                }
+            }
+        }
+    }
+    function drawChargeRing(W, H) {
+        if (pointers.size !== 1) return;
+        const p = pointers.values().next().value;
+        const elapsed = performance.now() - p.at;
+        if (elapsed < 180) return;
+        const cx = (p.x - offx) / cw | 0, cy = p.y / chh | 0;
+        const radius = 1 + Math.min(2, elapsed / 420);
+        const extent = Math.min(12, Math.floor((elapsed / 90) % 13));
+        for (let i = 0; i < extent; i++) {
+            const a = i / 12 * TAU, x = Math.round(cx + Math.cos(a) * radius), y = Math.round(cy + Math.sin(a) * radius);
+            if (x >= 0 && x < W && y >= 0 && y < H) { CH[y * W + x] = '.:*@*:. :*@*:'[i]; CO[y * W + x] = elapsed > 520 ? '#fff8e8' : '#f3d98b'; }
+        }
+    }
+    function drawMeteor(W, H) {
+        if (meteorLife <= 0) return;
+        for (let i = 5; i >= 0; i--) {
+            const x = Math.round(meteorX - meteorVX * i * .035), y = Math.round(meteorY - meteorVY * i * .035);
+            if (x < 0 || x >= W || y < 0 || y >= H) continue;
+            const index = y * W + x;
+            CH[index] = i === 0 ? '*' : i < 3 ? '+' : '.';
+            CO[index] = i === 0 ? '#fff8e8' : i < 3 ? '#f3d98b' : '#a9caff';
         }
     }
 
     // ---------------------------------------------------------------- pháo hoa (scale theo lưới HD)
     const FW_COLORS = [[255, 80, 80], [255, 215, 72], [90, 224, 255], [255, 92, 220], [120, 255, 128], [176, 124, 255], [255, 152, 62], [255, 255, 255]];
-    const rockets = [], sparks = [];
+    const FW_RGBA = FW_COLORS.map(rgb => [0, 1, 2, 3, 4].map(a => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${.3 + .175 * a})`));
+    const rockets = [], sparks = [], sparkPool = [];
     const rnd = (a, b) => a + Math.random() * (b - a);
     const pickC = () => FW_COLORS[Math.floor(Math.random() * FW_COLORS.length)];
+    function addSpark(x, y, vx, vy, max, g, c, flash) {
+        const q = sparkPool.pop() || {};
+        q.x = x; q.y = y; q.vx = vx; q.vy = vy; q.life = 0; q.max = max; q.g = g; q.c = c; q.flash = flash || 0;
+        sparks.push(q);
+    }
 
     function launch(px, py) {
         if (!scene) return;
         const x = (px - offx) / cw, y = Math.min(py / chh, scene.srows - 2), y0 = scene.H - 4;
         rockets.push({ x, y: y0, y0, ty: y, t: 0, dur: Math.min(0.9, Math.max(0.3, 0.3 + (y0 - y) * 0.008)), c: pickC() });
     }
-    function burst(x, y, c) {
+    function burst(x, y, c, charged = false) {
         const sc = scene ? Math.max(0.9, scene.srows / 68) : 1;
-        const type = Math.floor(Math.random() * 3), n = type === 1 ? 76 : 120, c2 = pickC();
+        const type = Math.floor(Math.random() * 4), n = charged ? 260 : type === 1 ? 76 : type === 3 ? 96 : 120, c2 = pickC();
         for (let i = 0; i < n; i++) {
             const a = type === 1 ? TAU * i / n : Math.random() * TAU;
             const sp = (type === 1 ? 17 : type === 2 ? rnd(8, 22) : rnd(3, 26) * Math.random() + 4) * sc;
-            sparks.push({ x, y, vx: Math.cos(a) * sp * ASPECT, vy: Math.sin(a) * sp, life: 0, max: type === 2 ? rnd(1.6, 2.6) : rnd(1.0, 1.9), g: (type === 2 ? 14 : 8) * sc, c: i % 3 ? c : c2 });
+            const heartX = 16 * Math.pow(Math.sin(a), 3), heartY = 13 * Math.cos(a) - 5 * Math.cos(2*a) - 2 * Math.cos(3*a) - Math.cos(4*a);
+            const vx = type === 3 ? heartX * .85 * sc : Math.cos(a) * sp * ASPECT;
+            const vy = type === 3 ? -heartY * .85 * sc : Math.sin(a) * sp;
+            addSpark(x, y, vx, vy, type === 2 ? rnd(1.6, 2.6) : rnd(1.0, 1.9), (type === 2 ? 14 : 8) * sc, i % 3 ? c : c2);
         }
-        for (let i = 0; i < 12; i++) sparks.push({ x, y, vx: rnd(-5, 5) * sc, vy: rnd(-4, 4) * sc, life: 0, max: 0.35, g: 0, c: [255, 255, 255], flash: 1 });
+        for (let i = 0; i < 12; i++) addSpark(x, y, rnd(-5, 5) * sc, rnd(-4, 4) * sc, 0.35, 0, FW_COLORS[7], 1);
     }
     function updateFw(dt) {
         const sc = scene ? Math.max(0.9, scene.srows / 68) : 1;
@@ -748,18 +868,18 @@
             r.t += dt;
             const p = Math.min(1, r.t / r.dur), e = 1 - (1 - p) * (1 - p);
             r.y = r.y0 + (r.ty - r.y0) * e;
-            sparks.push({ x: r.x, y: r.y, vx: rnd(-3, 3) * sc, vy: rnd(2, 7) * sc, life: 0, max: 0.45, g: 4 * sc, c: [255, 200, 120] });
-            if (p >= 1) { burst(r.x, r.y, r.c); rockets.splice(i, 1); }
+            addSpark(r.x, r.y, rnd(-3, 3) * sc, rnd(2, 7) * sc, 0.45, 4 * sc, FW_COLORS[6]);
+            if (p >= 1) { burst(r.x, r.y, r.c); rockets[i] = rockets[rockets.length - 1]; rockets.pop(); }
         }
         const drag = Math.pow(0.1, dt);
         for (let i = sparks.length - 1; i >= 0; i--) {
             const q = sparks[i];
             q.life += dt;
-            if (q.life >= q.max) { sparks.splice(i, 1); continue; }
+            if (q.life >= q.max) { sparks[i] = sparks[sparks.length - 1]; sparks.pop(); if (sparkPool.length < 1800) sparkPool.push(q); continue; }
             q.vx *= drag; q.vy = q.vy * drag + q.g * dt;
             q.x += q.vx * dt; q.y += q.vy * dt;
         }
-        if (sparks.length > 3200) sparks.splice(0, sparks.length - 3200);
+        while (sparks.length > 3200) { const q = sparks.pop(); if (sparkPool.length < 1800) sparkPool.push(q); }
     }
     function drawFw(W, srows) {
         for (let idx = 0; idx < sparks.length; idx++) {
@@ -768,8 +888,10 @@
             if (x < 0 || x >= W || y < 0 || y >= srows) continue;
             const fr = 1 - q.life / q.max, i = y * W + x;
             CH[i] = q.flash ? '@' : fr > 0.7 ? '@' : fr > 0.45 ? '*' : fr > 0.25 ? '+' : fr > 0.1 ? '.' : ',';
-            CO[i] = 'rgba(' + q.c + ',' + (Math.ceil((0.3 + 0.7 * fr) * 4) / 4) + ')';
-            if (Math.random() < 0.06) { CH[i] = '*'; CO[i] = '#ffffff'; }
+            const colorIndex = Math.max(0, FW_COLORS.indexOf(q.c));
+            const alphaIndex = Math.max(0, Math.min(4, Math.ceil(fr * 4)));
+            CO[i] = FW_RGBA[colorIndex][alphaIndex];
+            if ((idx + ((fr * 11) | 0)) % 17 === 0) { CH[i] = '*'; CO[i] = '#ffffff'; }
         }
         for (let idx = 0; idx < rockets.length; idx++) {
             const r = rockets[idx];
@@ -779,48 +901,152 @@
     }
 
     // ---------------------------------------------------------------- điều khiển 3D mở rộng
-    let paused = false, angle = 0, last = performance.now(), clock = 0;
-    let dragging = false, lastX = 0, lastY = 0, downX = 0, downY = 0;
+    let paused = false, angle = 0, last = performance.now(), clock = 0, fpsSmooth = 60, qualityChangedAt = 0, starBurstDone = false;
+    let meteorWait = 13, meteorLife = 0, meteorX = 0, meteorY = 0, meteorVX = 0, meteorVY = 0;
+    let dragging = false, velocityX = 0, velocityY = 0, frameId = 0, lastAurora = 0;
+    let pointerMoved = false, lastTapAt = 0, resetView = false, targetAngle = 0, targetPitch = pitch;
+    const pointers = new Map();
+    let pinchBase = 0, pinchZoom = 1, pinchY = 0, pinchPitch = pitch;
+    const queueFrame = () => { if (sceneStarted && !document.hidden && !frameId) frameId = requestAnimationFrame(frame); };
+    const storage = app.ui.storage;
+    paletteIndex = Math.max(0, Math.min(3, Number(storage.get('palette')) || 0));
+    for (let i = 0; i < 3; i++) tintCurrent[i] = tintTarget[i] = PALETTES[paletteIndex][i];
+    function saveGreetingCard() {
+        if (!sceneStarted) return;
+        const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height;
+        const outCtx = out.getContext('2d');
+        const bg = outCtx.createLinearGradient(0, 0, 0, out.height);
+        bg.addColorStop(0, '#030616'); bg.addColorStop(1, '#101d43');
+        outCtx.fillStyle = bg; outCtx.fillRect(0, 0, out.width, out.height);
+        if (auroraCanvas) outCtx.drawImage(auroraCanvas, 0, 0, out.width, out.height);
+        outCtx.drawImage(cv, 0, 0);
+        const name = storage.get('name') || 'bạn';
+        outCtx.fillStyle = '#fff8e8'; outCtx.textAlign = 'center';
+        outCtx.font = `600 ${Math.max(18, Math.min(34, out.width / 30))}px Georgia,serif`;
+        outCtx.shadowColor = 'rgba(243,217,139,.48)'; outCtx.shadowBlur = 18;
+        outCtx.fillText(`Giáng sinh an lành, ${name}!`, out.width / 2, out.height - Math.max(28, out.height * .07));
+        out.toBlob(blob => {
+            if (!blob) { showToast('Chưa thể tạo ảnh thiệp'); return; }
+            const url = URL.createObjectURL(blob), link = document.createElement('a');
+            link.href = url; link.download = 'christmas-greeting.png'; link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1500); showToast('Đã lưu thiệp PNG');
+        }, 'image/png');
+    }
+    const toastEl = document.getElementById('app-toast');
+    const showToast = message => app.ui.toast(toastEl, message);
+    const overlay = document.getElementById('shortcut-overlay');
+    const shortcutCard = overlay?.querySelector('.shortcut-card');
+    let helpReturnFocus = null;
+    cv.tabIndex = 0;
+    const openHelp = () => { helpReturnFocus = document.activeElement; overlay.hidden = false; shortcutCard.focus(); };
+    const closeHelp = () => { overlay.hidden = true; if (helpReturnFocus?.focus) helpReturnFocus.focus({ preventScroll: true }); else cv.focus({ preventScroll: true }); };
+    document.getElementById('shortcut-close')?.addEventListener('click', closeHelp);
+    overlay?.addEventListener('click', e => { if (e.target === overlay) closeHelp(); });
+    document.getElementById('rename-trigger')?.addEventListener('click', () => {
+        closeHelp();
+        const welcome = document.getElementById('welcome-screen');
+        welcome.hidden = false; welcome.classList.remove('is-leaving');
+        document.body.classList.add('awaiting-name');
+        guestNameInput.value = guestNameInput.value || storage.get('name') || '';
+        guestNameInput.focus();
+    });
 
     addEventListener('keydown', e => {
-        if (e.code === 'Space') { e.preventDefault(); paused = !paused; }
-        else if (e.key === 'f' || e.key === 'F') {
-            if (document.fullscreenElement) document.exitFullscreen();
-            else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
-        } else if (e.key === 'r' || e.key === 'R') { clock = 0; paused = false; }
-        else if (e.key === 'l' || e.key === 'L') {
-            // Chuyển vòng: Tự động (-1) -> Chế độ 0 -> 1 -> 2
-            manualLedMode = manualLedMode >= 2 ? -1 : manualLedMode + 1;
-        }
+        if (e.key === 'Escape' && overlay && !overlay.hidden) { closeHelp(); return; }
+        if (overlay && !overlay.hidden) return;
+        if (!sceneStarted || e.ctrlKey || e.metaKey || e.altKey) return;
+        const active = document.activeElement;
+        if (active && (active.matches('input,textarea,select,button,[role="button"]') || active.isContentEditable)) return;
+        if (e.key === '?' || e.key === 'F1') { e.preventDefault(); openHelp(); return; }
+        const key = e.key.toLowerCase();
+        if (key === ' ') { e.preventDefault(); paused = !paused; showToast(paused ? 'Cảnh đã tạm dừng' : 'Cảnh tiếp tục'); }
+        else if (key === 'f') {
+            const request = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.();
+            if (!request) showToast('Thiết bị này không hỗ trợ toàn màn hình');
+            else Promise.resolve(request).then(() => showToast('Đã đổi chế độ toàn màn hình')).catch(() => showToast('Thiết bị này không hỗ trợ toàn màn hình'));
+        } else if (key === 'r') { clock = 0; starBurstDone = false; paused = false; angle = targetAngle = 0; pitch = targetPitch = .28; zoom = zoomTarget = 1; showToast('Cây đang mọc lại'); }
+        else if (key === 'l') { manualLedMode = manualLedMode >= 4 ? -1 : manualLedMode + 1; showToast('Đèn: ' + LED_MODES[manualLedMode + 1]); }
+        else if (key === 'm') { audioActions?.toggle(); showToast('Đã đổi trạng thái nhạc'); }
+        else if (key === 'n') { audioActions?.next(); }
+        else if (key === 'p') { audioActions?.previous(); }
+        else if (key === '[') { audioActions?.volume(-.05); }
+        else if (key === ']') { audioActions?.volume(.05); }
+        else if (key === '+' || key === '=') { zoomTarget = Math.min(1.45, zoomTarget * 1.08); showToast('Đã phóng to'); }
+        else if (key === '-') { zoomTarget = Math.max(.72, zoomTarget / 1.08); showToast('Đã thu nhỏ'); }
+        else if (key === 'arrowleft') { targetAngle -= .18; showToast('Đang xoay cây'); }
+        else if (key === 'arrowright') { targetAngle += .18; showToast('Đang xoay cây'); }
+        else if (key === 'arrowup') { targetPitch = Math.max(.06, targetPitch - .06); showToast('Đang nghiêng góc nhìn'); }
+        else if (key === 'arrowdown') { targetPitch = Math.min(.62, targetPitch + .06); showToast('Đang nghiêng góc nhìn'); }
+        else if (key === 's') { snowEnabled = !snowEnabled; showToast(snowEnabled ? 'Đã bật tuyết' : 'Đã tắt tuyết'); }
+        else if (key === 'g') { showFireworks = !showFireworks; showToast(showFireworks ? 'Đã bật pháo hoa' : 'Đã tắt pháo hoa'); }
+        else if (key === 'c') { paletteIndex = (paletteIndex + 1) % PALETTES.length; for (let i = 0; i < 3; i++) tintTarget[i] = PALETTES[paletteIndex][i]; storage.set('palette', paletteIndex); showToast(['Đêm xanh','Rạng đông','Vàng ấm','Băng tuyết'][paletteIndex]); }
+        else if (key === 'h') { document.body.classList.toggle('ui-hidden'); showToast(document.body.classList.contains('ui-hidden') ? 'Đã ẩn giao diện' : 'Đã hiện giao diện'); }
+        else if (key === 'b') { saveGreetingCard(); }
+        else return;
+        queueFrame();
     });
 
+    const pointerDistance = () => {
+        if (pointers.size < 2) return 0;
+        const points = Array.from(pointers.values());
+        return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    };
     cv.addEventListener('pointerdown', e => {
-        dragging = true; lastX = downX = e.clientX; lastY = downY = e.clientY;
-        cv.classList.add('dragging'); cv.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, at: performance.now(), charged: false });
+        if (pointers.size === 1) { dragging = false; pointerMoved = false; velocityX = velocityY = 0; lastX = e.clientX; lastY = e.clientY; }
+        else if (pointers.size === 2) { velocityX = velocityY = 0; pinchBase = pointerDistance(); pinchZoom = zoomTarget; pinchY = (Array.from(pointers.values())[0].y + Array.from(pointers.values())[1].y) / 2; pinchPitch = targetPitch; }
+        try { cv.setPointerCapture(e.pointerId); } catch (_) {}
     });
     cv.addEventListener('pointermove', e => {
-        if (!dragging) return;
-        angle += (e.clientX - lastX) * 0.011;
-        pitch = Math.max(0.06, Math.min(0.62, pitch + (e.clientY - lastY) * 0.005));
-        lastX = e.clientX; lastY = e.clientY;
+        const p = pointers.get(e.pointerId); if (!p) return;
+        const dx = e.clientX - p.x, dy = e.clientY - p.y;
+        p.x = e.clientX; p.y = e.clientY;
+        if (pointers.size >= 2) {
+            const dist = pointerDistance(), points = Array.from(pointers.values()), meanY = (points[0].y + points[1].y) / 2;
+            zoomTarget = Math.max(.72, Math.min(1.45, pinchZoom * dist / Math.max(1, pinchBase)));
+            targetPitch = Math.max(.06, Math.min(.62, pinchPitch + (meanY - pinchY) * .003));
+            pointerMoved = true; queueFrame(); return;
+        }
+        if (Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > 8) { dragging = true; pointerMoved = true; cv.classList.add('dragging'); }
+        if (dragging) {
+            velocityX = dx * .011; velocityY = dy * .005;
+            targetAngle += velocityX; targetPitch = Math.max(.06, Math.min(.62, targetPitch + velocityY));
+            queueFrame();
+        }
     });
-    const endDrag = e => {
-        if (dragging && e.type === 'pointerup' && Math.hypot(e.clientX - downX, e.clientY - downY) < 8) launch(e.clientX, e.clientY);
-        dragging = false; cv.classList.remove('dragging');
+    const endPointer = e => {
+        const p = pointers.get(e.pointerId); if (!p) return;
+        const held = performance.now() - p.at > 520, moved = Math.hypot(p.x - p.startX, p.y - p.startY) > 8;
+        if (pointers.size === 1 && !moved) {
+            const now = performance.now();
+            if (held) { burst((p.x - offx) / cw, Math.min(p.y / chh, scene.srows - 2), pickC(), true); if (!reduced) navigator.vibrate?.(14); }
+            else if (now - lastTapAt < 320) { targetAngle = 0; targetPitch = .28; zoomTarget = 1; showToast('Đã đặt lại góc nhìn'); lastTapAt = 0; }
+            else { launch(p.x, p.y); lastTapAt = now; }
+        }
+        pointers.delete(e.pointerId);
+        if (pointers.size === 1) {
+            const remaining = pointers.values().next().value;
+            remaining.startX = remaining.x; remaining.startY = remaining.y; remaining.at = performance.now();
+        }
+        dragging = false; cv.classList.remove('dragging'); queueFrame();
     };
-    cv.addEventListener('pointerup', endDrag);
-    cv.addEventListener('pointercancel', endDrag);
-
-    // Cuộn chuột để phóng to / thu nhỏ cây thông
-    cv.addEventListener('wheel', e => {
-        e.preventDefault();
-        zoom = Math.max(0.7, Math.min(1.6, zoom * (e.deltaY > 0 ? 0.94 : 1.06)));
-    }, { passive: false });
+    cv.addEventListener('pointerup', endPointer);
+    cv.addEventListener('pointercancel', endPointer);
+    cv.addEventListener('dblclick', e => { e.preventDefault(); targetAngle = 0; targetPitch = .28; zoomTarget = 1; queueFrame(); });
+    cv.addEventListener('wheel', e => { e.preventDefault(); zoomTarget = Math.max(.72, Math.min(1.45, zoomTarget * (e.deltaY > 0 ? .94 : 1.06))); queueFrame(); }, { passive: false });
 
     let resizeTimer;
     const scheduleLayout = () => {
+        if (!sceneStarted) return;
         clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => { layout(); resizeAurora(); }, 120);
+        resizeTimer = setTimeout(() => {
+            const w = Math.round(window.visualViewport?.width || document.documentElement.clientWidth);
+            const h = Math.round(window.visualViewport?.height || document.documentElement.clientHeight);
+            if (!scene || Math.abs(scene.W * cw - w) < 8 && Math.abs(scene.H * chh - h) < 8) return;
+            layout(); resizeAurora();
+            drawAurora(reduced ? 0 : performance.now());
+            queueFrame();
+        }, 160);
     };
     addEventListener('resize', scheduleLayout);
     addEventListener('orientationchange', scheduleLayout);
@@ -839,15 +1065,53 @@
     const greetingForm = document.getElementById('greeting-form');
     const guestNameInput = document.getElementById('guest-name');
     const personalGreeting = document.getElementById('personal-greeting');
+    const audioProgress = document.getElementById('audio-progress');
+    const params = new URLSearchParams(location.search);
+    guestNameInput.value = (params.get('name') || storage.get('name') || '').slice(0, 32);
+    guestNameInput.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && sceneStarted) {
+            e.preventDefault(); welcomeScreen.hidden = true;
+            document.body.classList.remove('awaiting-name');
+            audioToggle?.focus({ preventScroll: true }); queueFrame();
+        }
+    });
     const fallbackTracks = [
         { title: 'Last Christmas', file: 'last-christmas.m4a' },
         { title: 'sound', file: 'sound.mp3' }
     ];
     let audioTracks = fallbackTracks;
-    let currentTrackIndex = 0;
+    let currentTrackIndex = Math.max(0, Math.min(1, Number(storage.get('track')) || 0));
+    let greetingSubmitted = false;
 
     if (holidayMusic && audioPlayer) {
-        holidayMusic.volume = 0.42;
+        const savedVolume = storage.get('volume');
+        const preferredVolume = savedVolume === null ? .42 : Math.max(0, Math.min(1, Number(savedVolume) || 0));
+        let targetVolume = preferredVolume, analyser = null, analyserData = null, audioCtx = null;
+        holidayMusic.volume = 0;
+        function setupAnalyser() {
+            if (analyser || location.protocol === 'file:' || !/^https?:$/.test(location.protocol)) return;
+            try {
+                const sourceUrl = new URL(holidayMusic.currentSrc || holidayMusic.src, location.href);
+                if (sourceUrl.origin !== location.origin) return;
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                audioCtx = new AudioCtx(); analyser = audioCtx.createAnalyser(); analyser.fftSize = 64;
+                analyserData = new Uint8Array(analyser.frequencyBinCount);
+                const source = audioCtx.createMediaElementSource(holidayMusic);
+                source.connect(analyser); analyser.connect(audioCtx.destination);
+                audioCtx.resume().catch(() => {});
+            } catch (_) { analyser = null; analyserData = null; }
+        }
+        audioFrameUpdate = dt => {
+            const playing = !holidayMusic.paused && !holidayMusic.ended;
+            const desired = playing ? targetVolume * (document.hidden ? .72 : 1) : holidayMusic.volume;
+            if (playing) holidayMusic.volume += (desired - holidayMusic.volume) * Math.min(1, dt * 2.2);
+            if (analyser && analyserData && manualLedMode === 4) {
+                analyser.getByteFrequencyData(analyserData);
+                let sum = 0; for (let i = 2; i < analyserData.length; i++) sum += analyserData[i];
+                audioPulse += ((sum / Math.max(1, (analyserData.length - 2) * 255)) - audioPulse) * .16;
+            } else audioPulse += ((playing ? .28 + .22 * (Math.sin(clock * 5.8) * .5 + .5) : .1) - audioPulse) * .08;
+        };
 
         const formatFor = file => {
             const ext = file.split('.').pop().toLowerCase();
@@ -862,13 +1126,16 @@
 
         const playTrack = async index => {
             if (!audioTracks.length) return;
-            currentTrackIndex = index;
-            const track = audioTracks[index];
-            holidayMusic.src = `assets/audio/${encodeURIComponent(track.file)}`;
+            currentTrackIndex = (index + audioTracks.length) % audioTracks.length;
+            storage.set('track', currentTrackIndex);
+            const track = audioTracks[currentTrackIndex];
+            const safeFile = track.file.split(/[\\/]/).filter(part => part && part !== '..').map(encodeURIComponent).join('/');
+            holidayMusic.src = `assets/audio/${safeFile}`;
             holidayMusic.load();
             renderAudioTracks();
             syncAudioPlayer();
-            try { await holidayMusic.play(); } catch (_) { syncAudioPlayer(); }
+            setupAnalyser();
+            try { await holidayMusic.play(); holidayMusic.volume = Math.min(holidayMusic.volume, .03); queueFrame(); } catch (_) { syncAudioPlayer(); }
         };
 
         function syncAudioPlayer() {
@@ -888,8 +1155,7 @@
                 const row = document.createElement('button');
                 row.type = 'button';
                 row.className = 'audio-track';
-                row.setAttribute('role', 'option');
-                row.setAttribute('aria-selected', String(index === currentTrackIndex));
+                row.setAttribute('aria-current', index === currentTrackIndex ? 'true' : 'false');
                 row.addEventListener('click', () => playTrack(index));
 
                 const disc = document.createElement('span');
@@ -923,7 +1189,7 @@
 
         audioToggle.addEventListener('click', () => {
             if (holidayMusic.paused || holidayMusic.ended) {
-                holidayMusic.play().catch(() => {});
+                setupAnalyser(); holidayMusic.play().then(() => { holidayMusic.volume = Math.min(holidayMusic.volume, .03); queueFrame(); }).catch(() => showToast('Không phát được file âm thanh này'));
             } else {
                 holidayMusic.pause();
             }
@@ -940,34 +1206,56 @@
         });
         holidayMusic.addEventListener('play', syncAudioPlayer);
         holidayMusic.addEventListener('pause', syncAudioPlayer);
-        holidayMusic.addEventListener('ended', syncAudioPlayer);
-        holidayMusic.addEventListener('error', syncAudioPlayer);
+        holidayMusic.addEventListener('ended', () => { if (audioTracks.length > 1) playTrack(currentTrackIndex + 1); else syncAudioPlayer(); });
+        holidayMusic.addEventListener('error', () => { syncAudioPlayer(); showToast('File âm thanh bị lỗi hoặc không được hỗ trợ'); });
+        holidayMusic.addEventListener('timeupdate', () => { if (!audioProgress || !Number.isFinite(holidayMusic.duration)) return; audioProgress.value = String(Math.round(holidayMusic.currentTime / holidayMusic.duration * 1000)); });
+        audioProgress?.addEventListener('input', () => { if (Number.isFinite(holidayMusic.duration)) holidayMusic.currentTime = Number(audioProgress.value) / 1000 * holidayMusic.duration; });
+        document.addEventListener('visibilitychange', () => { holidayMusic.volume = targetVolume * (document.hidden ? .72 : 1); if (!document.hidden) queueFrame(); });
+        let swipeStartX = 0, swipeStartY = 0;
+        audioPlayer.addEventListener('pointerdown', e => { swipeStartX = e.clientX; swipeStartY = e.clientY; });
+        audioPlayer.addEventListener('pointerup', e => {
+            const dx = e.clientX - swipeStartX, dy = e.clientY - swipeStartY;
+            if (Math.abs(dx) > 55 && Math.abs(dy) < 32) dx < 0 ? playTrack(currentTrackIndex + 1) : playTrack(currentTrackIndex - 1);
+        });
+        audioActions = {
+            toggle() { if (holidayMusic.paused) { setupAnalyser(); holidayMusic.play().then(() => queueFrame()).catch(() => showToast('Không phát được nhạc')); } else holidayMusic.pause(); },
+            next() { playTrack(currentTrackIndex + 1); showToast('Đã chuyển bài tiếp theo'); }, previous() { playTrack(currentTrackIndex - 1); showToast('Đã chuyển về bài trước'); },
+            volume(amount) { targetVolume = Math.max(0, Math.min(1, targetVolume + amount)); holidayMusic.volume = targetVolume; storage.set('volume', targetVolume); showToast(`Âm lượng ${Math.round(targetVolume * 100)}%`); }
+        };
 
         renderAudioTracks();
-        if (audioTracks[currentTrackIndex]) {
-            holidayMusic.src = `assets/audio/${encodeURIComponent(audioTracks[currentTrackIndex].file)}`;
-            holidayMusic.load();
-        }
         syncAudioPlayer();
 
         greetingForm.addEventListener('submit', event => {
             event.preventDefault();
             const name = guestNameInput.value.trim();
             if (!name) { guestNameInput.focus(); return; }
+            storage.set('name', name);
 
-            personalGreeting.textContent = `Giáng sinh an lành, ${name}!`;
+            const greeting = `Giáng sinh an lành, ${name}!`;
+            personalGreeting.textContent = '';
             personalGreeting.hidden = false;
+            let typed = 0; const typeTimer = setInterval(() => { personalGreeting.textContent = greeting.slice(0, ++typed); if (typed >= greeting.length) clearInterval(typeTimer); }, 42);
             welcomeScreen.classList.add('is-leaving');
             document.body.classList.add('greeting-started');
             audioPlayer.hidden = false;
+            greetingSubmitted = true;
+
+            if (audioTracks[currentTrackIndex]) {
+                holidayMusic.src = `assets/audio/${encodeURIComponent(audioTracks[currentTrackIndex].file)}`;
+                holidayMusic.load();
+            }
+            setupAnalyser();
+            holidayMusic.play().then(() => { holidayMusic.volume = .02; queueFrame(); }).catch(() => { syncAudioPlayer(); showToast('Nhạc chưa phát được, hãy chạm nút phát'); });
+            startScene();
 
             setTimeout(() => { welcomeScreen.hidden = true; }, 420);
+            setTimeout(() => audioToggle.focus({ preventScroll: true }), 460);
             setTimeout(() => {
                 personalGreeting.hidden = true;
                 document.body.classList.remove('greeting-started');
             }, 6200);
 
-            holidayMusic.play().catch(() => syncAudioPlayer());
         });
 
         fetch('assets/audio/playlist.json')
@@ -978,16 +1266,15 @@
                     .map(track => ({ title: String(track.title || track.file.replace(/\.[^.]+$/, '')), file: track.file }));
                 if (!tracks.length) return;
                 const selected = audioTracks[currentTrackIndex]?.file;
-                const wasPlaying = !holidayMusic.paused && !holidayMusic.ended;
                 audioTracks = tracks;
                 const preservedIndex = audioTracks.findIndex(track => track.file === selected);
-                currentTrackIndex = preservedIndex >= 0 ? preservedIndex : 0;
+                currentTrackIndex = preservedIndex >= 0 ? preservedIndex : Math.min(currentTrackIndex, audioTracks.length - 1);
                 renderAudioTracks();
                 syncAudioPlayer();
-                if (audioTracks[currentTrackIndex].file !== selected) {
+                if (audioTracks[currentTrackIndex].file !== selected && greetingSubmitted) {
                     holidayMusic.src = `assets/audio/${encodeURIComponent(audioTracks[currentTrackIndex].file)}`;
                     holidayMusic.load();
-                    if (wasPlaying) holidayMusic.play().catch(() => syncAudioPlayer());
+                    holidayMusic.play().catch(() => syncAudioPlayer());
                 }
             })
             .catch(() => {});
@@ -1011,13 +1298,8 @@
         auroraCtx.save();
         auroraCtx.globalCompositeOperation = 'screen';
         const t = reduced ? 0 : ts * 0.00018;
-        const bands = [
-            { y: 0.21, amp: 0.075, freq: 2.0, color: 'rgba(62, 232, 173, .18)' },
-            { y: 0.30, amp: 0.060, freq: 2.8, color: 'rgba(73, 133, 255, .16)' },
-            { y: 0.17, amp: 0.048, freq: 1.6, color: 'rgba(174, 100, 255, .13)' }
-        ];
-        for (let b = 0; b < bands.length; b++) {
-            const band = bands[b], mid = h * band.y;
+        for (let b = 0; b < AURORA_BANDS.length; b++) {
+            const band = AURORA_BANDS[b], mid = h * band.y;
             const grad = auroraCtx.createLinearGradient(0, mid - h * band.amp * 2, 0, mid + h * band.amp * 2.4);
             grad.addColorStop(0, 'rgba(0,0,0,0)');
             grad.addColorStop(0.5, band.color);
@@ -1027,8 +1309,8 @@
             auroraCtx.moveTo(0, h);
             for (let x = 0; x <= w; x += 12) {
                 const nx = x / w;
-                const y = mid + Math.sin(nx * band.freq * Math.PI + t * (1 + b * 0.3)) * h * band.amp
-                    + Math.cos(nx * 5 - t * 1.4) * h * band.amp * 0.28;
+                const y = mid + Math.sin(nx * band.freq * Math.PI + t * (1 + b * 0.3) + angle * .08) * h * band.amp
+                    + Math.cos(nx * 5 - t * 1.4 + angle * .12) * h * band.amp * 0.28;
                 auroraCtx.lineTo(x, y);
             }
             auroraCtx.lineTo(w, h);
@@ -1036,36 +1318,93 @@
             auroraCtx.fill();
         }
         auroraCtx.restore();
-        if (!reduced) requestAnimationFrame(drawAurora);
     }
-    resizeAurora();
-    if (reduced) drawAurora(0); else requestAnimationFrame(drawAurora);
-
     // Pháo hoa thưa, tự xuất hiện như một phần của khung cảnh.
     function scheduleAmbientFirework() {
         if (reduced) return;
         setTimeout(() => {
-            if (!document.hidden && !paused) {
+            if (showFireworks && !document.hidden && !paused) {
                 launch(innerWidth * (0.18 + Math.random() * 0.64), innerHeight * (0.15 + Math.random() * 0.34));
+                queueFrame();
             }
             scheduleAmbientFirework();
         }, 5200 + Math.random() * 5200);
     }
-    scheduleAmbientFirework();
-
     function frame(now) {
+        frameId = 0;
+        if (!sceneStarted || document.hidden) return;
         const dt = Math.min(0.1, (now - last) / 1000);
         last = now;
+        const easing = 1 - Math.exp(-dt * 7);
+        zoom += (zoomTarget - zoom) * easing;
+        angle += (targetAngle - angle) * easing;
+        pitch += (targetPitch - pitch) * easing;
+        if (!dragging && !reduced) {
+            targetAngle += velocityX * .68; targetPitch = Math.max(.06, Math.min(.62, targetPitch + velocityY * .68));
+            velocityX *= .88; velocityY *= .88;
+        }
         if (!paused) {
+            if (!reduced && scene) {
+                if (meteorLife > 0) { meteorX += meteorVX * dt; meteorY += meteorVY * dt; meteorLife -= dt; }
+                else if ((meteorWait -= dt) <= 0) {
+                    meteorX = scene.W * (.16 + Math.random() * .68); meteorY = scene.H * (.06 + Math.random() * .2);
+                    meteorVX = Math.max(10, scene.W * .18); meteorVY = Math.max(3, scene.H * .045);
+                    meteorLife = .85; meteorWait = 14 + Math.random() * 18;
+                }
+            }
+            if (!starBurstDone && clock < STAR_AT && clock + dt >= STAR_AT && scene) {
+                const starRow = scene.oy - STAR_Y * Math.cos(pitch) * scene.S;
+                burst(scene.W / 2, starRow, FW_COLORS[1]); starBurstDone = true;
+            }
             clock += dt;
             updateFw(dt);
-            // Xoay chậm rãi (~17.5 giây/vòng) để ngắm rõ chi tiết lá & ánh sáng
-            if (!dragging) angle += dt * (reduced ? 0.1 : 0.36);
+            if (!dragging) { angle += dt * (reduced ? .035 : .19); targetAngle = angle; }
+            audioFrameUpdate(dt);
         }
         render(clock, angle, dt * 24);
-        requestAnimationFrame(frame);
+        if (!paused && !reduced) {
+            fpsSmooth += (1 / Math.max(.001, dt) - fpsSmooth) * .055;
+            const maxDpr = Math.min(window.devicePixelRatio || 1, 2);
+            if (now - qualityChangedAt > 8000 && fpsSmooth < 38 && dpr > 1) {
+                dpr = Math.max(1, dpr - .25); qualityChangedAt = now;
+                cv.width = Math.round(viewportW * dpr); cv.height = Math.round(viewportH * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.font = fs + 'px ' + FAMILY; ctx.textBaseline = 'top';
+            } else if (now - qualityChangedAt > 12000 && fpsSmooth > 56 && dpr < maxDpr) {
+                dpr = Math.min(maxDpr, dpr + .1); qualityChangedAt = now;
+                cv.width = Math.round(viewportW * dpr); cv.height = Math.round(viewportH * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.font = fs + 'px ' + FAMILY; ctx.textBaseline = 'top';
+            }
+        }
+        if (!paused || Math.abs(zoomTarget - zoom) > .002 || Math.abs(targetAngle - angle) > .002 || Math.abs(targetPitch - pitch) > .002 || Math.abs(velocityX) > .0005 || Math.abs(velocityY) > .0005) queueFrame();
+        if (!paused && !reduced && now - lastAurora > 34) { drawAurora(now); lastAurora = now; }
     }
 
-    layout();
-    requestAnimationFrame(frame);
+    function startScene() {
+        if (!sceneStarted) {
+            sceneStarted = true;
+            last = performance.now();
+            layout();
+            resizeAurora();
+            if (reduced) drawAurora(0); else lastAurora = 0;
+            scheduleAmbientFirework();
+            if (storage.get('hint') !== '1') setTimeout(() => { if (sceneStarted && !document.hidden) { showToast('Nhấn ? để xem thao tác'); storage.set('hint', '1'); } }, 4000);
+        }
+        document.body.classList.remove('awaiting-name');
+        document.body.classList.add('scene-visible');
+        queueFrame();
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { if (frameId) cancelAnimationFrame(frameId); frameId = 0; }
+        else { last = performance.now(); queueFrame(); if (reduced) drawAurora(0); }
+    });
+    if (shortcutCard) shortcutCard.addEventListener('keydown', e => {
+        if (e.key !== 'Tab') return;
+        const items = shortcutCard.querySelectorAll('button');
+        if (!items.length) return;
+        if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items[items.length - 1].focus(); }
+        else if (!e.shiftKey && document.activeElement === items[items.length - 1]) { e.preventDefault(); items[0].focus(); }
+    });
+    personalGreeting?.addEventListener('click', () => { personalGreeting.hidden = true; document.body.classList.remove('greeting-started'); });
+    app.scene = { start: startScene, toast: showToast, queueFrame };
+    app.audio = audioActions;
 })();
