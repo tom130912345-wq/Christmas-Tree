@@ -772,6 +772,7 @@
     };
     const ASCII_WIDE_LINES = ['MERRY CHRISTMAS'];
     const ASCII_TALL_LINES = ['MERRY', 'CHRISTMAS'];
+    const TITLE_PALETTE = [[255, 211, 113], [255, 244, 205], [255, 255, 247], [158, 247, 211]];
     function drawAsciiGreeting(W, H, t) {
         if (t < STAR_AT) return;
         const narrow = W < 61 || window.innerWidth < 560;
@@ -797,8 +798,15 @@
                     const y = y0 + py * cell;
                     const distance = Math.abs((x0 + cell / 2) - W / 2) / Math.max(1, maxWidth / 2);
                     if (distance * (maxWidth / 2) > reveal) continue;
+                    const position = Math.max(0, Math.min(.999, (x0 + cell / 2 - left) / Math.max(1, width)));
+                    const segment = position * 3, stop = Math.min(2, Math.floor(segment)), mix = segment - stop;
+                    const shimmer = .12 + .12 * (Math.sin(time * 3.2 - position * 8) * .5 + .5);
+                    let red = TITLE_PALETTE[stop][0] + (TITLE_PALETTE[stop + 1][0] - TITLE_PALETTE[stop][0]) * mix;
+                    let green = TITLE_PALETTE[stop][1] + (TITLE_PALETTE[stop + 1][1] - TITLE_PALETTE[stop][1]) * mix;
+                    let blue = TITLE_PALETTE[stop][2] + (TITLE_PALETTE[stop + 1][2] - TITLE_PALETTE[stop][2]) * mix;
+                    red += (255 - red) * shimmer; green += (255 - green) * shimmer; blue += (255 - blue) * shimmer;
                     const glint = Math.sin(time * 5 - distance * 8) > .94;
-                    const col = glint ? '#ffffff' : distance > .58 ? '#f3d98b' : '#fff8e8';
+                    const col = glint ? '#ffffff' : rgbCol(red | 0, green | 0, blue | 0);
                     for (let sy = 0; sy < cell; sy++) for (let sx = 0; sx < cell; sx++) {
                         const xx = x0 + sx, yy = y + sy;
                         if (xx >= 0 && xx < W && yy >= 0 && yy < H) { CH[yy * W + xx] = '#'; CO[yy * W + xx] = col; }
