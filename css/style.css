@@ -11,6 +11,7 @@
 html, body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   margin: 0;
   overflow: hidden;
   color: var(--snow);
@@ -34,6 +35,7 @@ body::after {
   inset: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   display: block;
 }
 
@@ -51,8 +53,8 @@ body::after {
 .scene-title {
   position: fixed;
   z-index: 3;
-  top: clamp(22px, 5vh, 52px);
-  left: clamp(22px, 5vw, 64px);
+  top: max(clamp(22px, 5vh, 52px), env(safe-area-inset-top, 0px) + 12px);
+  left: max(clamp(22px, 5vw, 64px), env(safe-area-inset-left, 0px) + 12px);
   max-width: min(420px, calc(100vw - 44px));
   pointer-events: none;
   animation: arrive .9s cubic-bezier(.2, .75, .25, 1) both;
@@ -92,8 +94,8 @@ body::after {
 .scene-footer {
   position: fixed;
   z-index: 3;
-  bottom: clamp(21px, 4vh, 38px);
-  left: clamp(22px, 5vw, 64px);
+  bottom: max(clamp(21px, 4vh, 38px), env(safe-area-inset-bottom, 0px) + 12px);
+  left: max(clamp(22px, 5vw, 64px), env(safe-area-inset-left, 0px) + 12px);
   pointer-events: none;
   text-shadow: 0 2px 14px rgba(0, 0, 0, .6);
 }
@@ -118,8 +120,8 @@ body::after {
 .audio-player {
   position: fixed;
   z-index: 3;
-  right: clamp(16px, 3vw, 34px);
-  bottom: clamp(16px, 3vh, 28px);
+  right: max(clamp(16px, 3vw, 34px), env(safe-area-inset-right, 0px) + 12px);
+  bottom: max(clamp(16px, 3vh, 28px), env(safe-area-inset-bottom, 0px) + 12px);
   width: min(304px, calc(100vw - 32px));
   color: var(--snow);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -246,11 +248,29 @@ button:focus-visible { outline: 2px solid #8bf3cd; outline-offset: 3px; }
 }
 
 @media (max-width: 600px) {
-  .scene-title { top: 20px; left: 20px; }
-  .scene-title h1 { font-size: 32px; }
+  .scene-title { top: max(18px, env(safe-area-inset-top, 0px) + 10px); left: max(18px, env(safe-area-inset-left, 0px) + 10px); max-width: calc(100vw - 36px); }
+  .scene-title h1 { font-size: clamp(27px, 8vw, 34px); }
   .scene-title p { max-width: 240px; line-height: 1.5; }
-  .scene-footer { bottom: 82px; left: 16px; }
-  .audio-player { right: 12px; bottom: 12px; width: min(304px, calc(100vw - 24px)); }
+  .scene-footer { bottom: max(82px, env(safe-area-inset-bottom, 0px) + 70px); left: max(16px, env(safe-area-inset-left, 0px) + 8px); }
+  .audio-player { right: max(12px, env(safe-area-inset-right, 0px) + 8px); bottom: max(12px, env(safe-area-inset-bottom, 0px) + 8px); width: min(304px, calc(100vw - 24px)); }
+}
+
+@media (max-width: 380px) {
+  .scene-title p { max-width: 205px; font-size: 10px; }
+  .audio-player { width: calc(100vw - 24px); }
+  .audio-track-trigger { gap: 8px; padding-inline: 6px; }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .scene-title { top: max(10px, env(safe-area-inset-top, 0px) + 6px); left: max(16px, env(safe-area-inset-left, 0px) + 8px); }
+  .scene-title__eyebrow { font-size: 8px; }
+  .scene-title h1 { margin: 5px 0 3px; font-size: clamp(22px, 4vw, 32px); }
+  .scene-title p { max-width: 230px; margin-top: 5px; font-size: 10px; }
+  .scene-footer { bottom: max(10px, env(safe-area-inset-bottom, 0px) + 6px); left: max(16px, env(safe-area-inset-left, 0px) + 8px); }
+  .scene-footer__eyebrow { font-size: 8px; }
+  .scene-footer p { margin-top: 4px; font-size: 13px; }
+  .audio-player { right: max(12px, env(safe-area-inset-right, 0px) + 8px); bottom: max(10px, env(safe-area-inset-bottom, 0px) + 6px); width: min(270px, calc(100vw - 24px)); }
+  .audio-track-list { max-height: 42vh; }
 }
 
 @media (prefers-reduced-motion: reduce) {

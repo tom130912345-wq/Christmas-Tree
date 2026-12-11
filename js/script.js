@@ -102,21 +102,24 @@
     let fs, cw, chh, ASPECT, cols, rows, offx, dpr, scene, CH, CO, ZB;
 
     function layout() {
-        dpr = window.devicePixelRatio || 1;
-        const vw = innerWidth, vh = innerHeight;
+        // Use the visible viewport (mobile browser chrome can change its size) and cap DPR on phones.
+        const viewport = window.visualViewport;
+        const vw = Math.max(1, Math.round(viewport ? viewport.width : document.documentElement.clientWidth));
+        const vh = Math.max(1, Math.round(viewport ? viewport.height : document.documentElement.clientHeight));
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
         cv.width = Math.round(vw * dpr);
         cv.height = Math.round(vh * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         // Chữ gọn & giãn dòng chặt -> tăng mạnh chi tiết cả chiều dọc lẫn chiều ngang
-        fs = Math.max(6, Math.min(13.5, vh / 118));
+        fs = Math.max(5, Math.min(13.5, vh / 118, vw / 72));
         ctx.font = fs + 'px ' + FAMILY;
         ctx.textBaseline = 'top';
         cw = ctx.measureText('M').width;
         chh = fs * 1.04;
         ASPECT = chh / cw;
-        cols = Math.max(70, Math.floor(vw / cw));
-        rows = Math.max(32, Math.floor(vh / chh));
+        cols = Math.max(1, Math.floor(vw / cw));
+        rows = Math.max(1, Math.floor(vh / chh));
         offx = (vw - cols * cw) / 2;
 
         scene = build(cols, rows);
@@ -130,7 +133,7 @@
         const rand = mulberry32(11);
         const R = (a, b) => a + rand() * (b - a);
         const pick = s => s[Math.floor(rand() * s.length)];
-        const S = Math.max(0.35, Math.min((H - 3) / 29.6, (W / 2 - 1) / (GR * ASPECT * 1.15), 4.4));
+        const S = Math.max(0.3, Math.min((H - 10) / 29.6, (W / 2 - 3) / (GR * ASPECT * 1.15), 4.4));
         const sc = { W, H, S, cx: W / 2, oy: H - 4 - Math.round(4.4 * S), srows: H - 3, strand: [], snow: [], sky: [] };
 
         const raw = [];
@@ -810,7 +813,13 @@
     }, { passive: false });
 
     let resizeTimer;
-    addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(layout, 120); });
+    const scheduleLayout = () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => { layout(); resizeAurora(); }, 120);
+    };
+    addEventListener('resize', scheduleLayout);
+    addEventListener('orientationchange', scheduleLayout);
+    window.visualViewport?.addEventListener('resize', scheduleLayout);
 
     // Trình phát nhạc và danh sách lấy từ manifest trong assets/audio.
     const holidayMusic = document.getElementById('holiday-music');
@@ -961,8 +970,11 @@
     const auroraCtx = auroraCanvas && auroraCanvas.getContext('2d');
     function resizeAurora() {
         if (!auroraCanvas || !auroraCtx) return;
-        auroraCanvas.width = Math.max(1, Math.ceil(innerWidth * 0.55));
-        auroraCanvas.height = Math.max(1, Math.ceil(innerHeight * 0.55));
+        const viewport = window.visualViewport;
+        const width = viewport ? viewport.width : document.documentElement.clientWidth;
+        const height = viewport ? viewport.height : document.documentElement.clientHeight;
+        auroraCanvas.width = Math.max(1, Math.ceil(width * 0.55));
+        auroraCanvas.height = Math.max(1, Math.ceil(height * 0.55));
     }
     function drawAurora(ts) {
         if (!auroraCtx) return;
@@ -999,7 +1011,6 @@
         if (!reduced) requestAnimationFrame(drawAurora);
     }
     resizeAurora();
-    addEventListener('resize', resizeAurora);
     if (reduced) drawAurora(0); else requestAnimationFrame(drawAurora);
 
     // Pháo hoa thưa, tự xuất hiện như một phần của khung cảnh.
