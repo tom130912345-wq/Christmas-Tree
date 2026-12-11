@@ -50,72 +50,79 @@ body::after {
 
 #tree.dragging { cursor: grabbing; }
 
-.scene-title {
+.welcome-screen {
   position: fixed;
-  z-index: 3;
-  top: max(clamp(22px, 5vh, 52px), env(safe-area-inset-top, 0px) + 12px);
-  left: max(clamp(22px, 5vw, 64px), env(safe-area-inset-left, 0px) + 12px);
-  max-width: min(420px, calc(100vw - 44px));
-  pointer-events: none;
-  animation: arrive .9s cubic-bezier(.2, .75, .25, 1) both;
+  z-index: 4;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: max(20px, env(safe-area-inset-top, 0px) + 12px) max(18px, env(safe-area-inset-right, 0px) + 12px) max(20px, env(safe-area-inset-bottom, 0px) + 12px) max(18px, env(safe-area-inset-left, 0px) + 12px);
+  background: rgba(3, 6, 22, .16);
+  transition: opacity .42s ease, visibility .42s ease;
 }
 
-.scene-title__eyebrow {
+.welcome-screen[hidden] { display: none; }
+.welcome-screen.is-leaving { opacity: 0; pointer-events: none; }
+
+.welcome-card {
+  width: min(430px, 100%);
+  padding: clamp(24px, 5vw, 40px);
+  border: 1px solid rgba(233, 238, 252, .17);
+  border-radius: 24px;
+  background: linear-gradient(145deg, rgba(13, 22, 49, .91), rgba(6, 11, 30, .94));
+  box-shadow: 0 24px 90px rgba(0, 0, 0, .46), inset 0 1px rgba(255, 255, 255, .07);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  animation: arrive .7s cubic-bezier(.2, .75, .25, 1) both;
+}
+
+.welcome-card__eyebrow {
   display: flex;
   align-items: center;
   gap: 9px;
-  color: rgba(233, 238, 252, .67);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: .24em;
-}
-
-.scene-title__sparkle { color: var(--gold); font-size: 15px; }
-
-.scene-title h1 {
-  margin: 11px 0 5px;
-  color: #fff8e8;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(30px, 4.2vw, 54px);
-  font-weight: 400;
-  letter-spacing: -.045em;
-  line-height: 1.03;
-  text-shadow: 0 2px 28px rgba(243, 217, 139, .22);
-}
-
-.scene-title p {
-  margin: 10px 0 0;
   color: rgba(233, 238, 252, .7);
-  font-size: clamp(11px, 1.2vw, 13px);
-  font-weight: 350;
-  letter-spacing: .025em;
-}
-
-.scene-footer {
-  position: fixed;
-  z-index: 3;
-  bottom: max(clamp(21px, 4vh, 38px), env(safe-area-inset-bottom, 0px) + 12px);
-  left: max(clamp(22px, 5vw, 64px), env(safe-area-inset-left, 0px) + 12px);
-  pointer-events: none;
-  text-shadow: 0 2px 14px rgba(0, 0, 0, .6);
-}
-
-.scene-footer__eyebrow {
-  color: rgba(233, 238, 252, .76);
   font-size: 9px;
   font-weight: 700;
-  letter-spacing: .18em;
+  letter-spacing: .22em;
 }
 
-.scene-footer p {
-  margin: 7px 0 0;
+.welcome-card__eyebrow span { color: var(--gold); font-size: 15px; }
+.welcome-card h1 { margin: 17px 0 8px; color: #fff8e8; font-family: Georgia, "Times New Roman", serif; font-size: clamp(32px, 8vw, 46px); font-weight: 400; letter-spacing: -.045em; line-height: 1.04; text-shadow: 0 2px 28px rgba(243, 217, 139, .2); }
+.welcome-card > p { margin: 0 0 25px; color: rgba(233, 238, 252, .73); font-size: 13px; line-height: 1.55; }
+
+.greeting-form label { display: block; margin-bottom: 8px; color: rgba(233, 238, 252, .84); font-size: 11px; font-weight: 600; }
+.greeting-form__row { display: flex; gap: 8px; }
+.greeting-form input { width: 100%; min-width: 0; height: 46px; padding: 0 13px; border: 1px solid rgba(226, 235, 255, .18); border-radius: 12px; outline: 0; color: #fff; background: rgba(255, 255, 255, .055); font: inherit; font-size: 13px; transition: border-color .18s, background .18s; }
+.greeting-form input::placeholder { color: rgba(226, 235, 255, .4); }
+.greeting-form input:focus { border-color: rgba(243, 217, 139, .75); background: rgba(255, 255, 255, .08); }
+.greeting-submit { display: inline-flex; flex: 0 0 auto; height: 46px; align-items: center; justify-content: center; gap: 7px; padding: 0 13px; border: 0; border-radius: 12px; color: #10172a; background: linear-gradient(145deg, #f9e8af, #d8b86e); box-shadow: 0 5px 20px rgba(243, 217, 139, .16); cursor: pointer; font: inherit; font-size: 11px; font-weight: 700; transition: transform .18s, filter .18s; }
+.greeting-submit:hover { transform: translateY(-1px); filter: brightness(1.06); }
+.greeting-submit:active { transform: scale(.98); }
+.greeting-submit svg { width: 17px; height: 17px; }
+
+.personal-greeting {
+  position: fixed;
+  z-index: 3;
+  top: max(18px, env(safe-area-inset-top, 0px) + 12px);
+  left: 50%;
+  max-width: calc(100vw - 32px);
+  padding: 11px 17px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(243, 217, 139, .24);
+  border-radius: 999px;
   color: #fff8e8;
+  background: rgba(9, 17, 39, .82);
+  box-shadow: 0 10px 36px rgba(0, 0, 0, .32);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(14px, 1.6vw, 18px);
-  letter-spacing: .015em;
+  font-size: clamp(14px, 4vw, 18px);
+  text-align: center;
+  animation: arrive .35s ease both;
 }
 
-.scene-footer p span { padding: 0 7px; color: var(--gold); font-size: 11px; }
+.personal-greeting[hidden] { display: none; }
 
 .audio-player {
   position: fixed;
@@ -126,6 +133,9 @@ body::after {
   color: var(--snow);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
+
+.audio-player[hidden] { display: none; }
+.greeting-started .audio-player { animation: arrive .55s .12s both; }
 
 .audio-player__bar, .audio-playlist {
   overflow: hidden;
@@ -236,39 +246,34 @@ button:focus-visible { outline: 2px solid #8bf3cd; outline-offset: 3px; }
 
 @keyframes equalize { from { height: 4px; } to { height: 15px; } }
 @keyframes playlist-in { from { opacity: 0; transform: translateY(5px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
-}
 
 @keyframes arrive {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes pulse {
-  50% { opacity: .45; box-shadow: 0 0 5px rgba(139, 243, 205, .35); }
-}
-
 @media (max-width: 600px) {
-  .scene-title { top: max(18px, env(safe-area-inset-top, 0px) + 10px); left: max(18px, env(safe-area-inset-left, 0px) + 10px); max-width: calc(100vw - 36px); }
-  .scene-title h1 { font-size: clamp(27px, 8vw, 34px); }
-  .scene-title p { max-width: 240px; line-height: 1.5; }
-  .scene-footer { bottom: max(82px, env(safe-area-inset-bottom, 0px) + 70px); left: max(16px, env(safe-area-inset-left, 0px) + 8px); }
+  .welcome-screen { padding-inline: max(16px, env(safe-area-inset-left, 0px) + 10px) max(16px, env(safe-area-inset-right, 0px) + 10px); }
+  .welcome-card { padding: 25px 22px; border-radius: 20px; }
+  .welcome-card h1 { margin-top: 13px; }
+  .welcome-card > p { margin-bottom: 20px; }
   .audio-player { right: max(12px, env(safe-area-inset-right, 0px) + 8px); bottom: max(12px, env(safe-area-inset-bottom, 0px) + 8px); width: min(304px, calc(100vw - 24px)); }
 }
 
 @media (max-width: 380px) {
-  .scene-title p { max-width: 205px; font-size: 10px; }
+  .greeting-form__row { flex-direction: column; }
+  .greeting-submit { width: 100%; }
   .audio-player { width: calc(100vw - 24px); }
   .audio-track-trigger { gap: 8px; padding-inline: 6px; }
 }
 
 @media (orientation: landscape) and (max-height: 560px) {
-  .scene-title { top: max(10px, env(safe-area-inset-top, 0px) + 6px); left: max(16px, env(safe-area-inset-left, 0px) + 8px); }
-  .scene-title__eyebrow { font-size: 8px; }
-  .scene-title h1 { margin: 5px 0 3px; font-size: clamp(22px, 4vw, 32px); }
-  .scene-title p { max-width: 230px; margin-top: 5px; font-size: 10px; }
-  .scene-footer { bottom: max(10px, env(safe-area-inset-bottom, 0px) + 6px); left: max(16px, env(safe-area-inset-left, 0px) + 8px); }
-  .scene-footer__eyebrow { font-size: 8px; }
-  .scene-footer p { margin-top: 4px; font-size: 13px; }
+  .welcome-screen { padding-block: max(10px, env(safe-area-inset-top, 0px) + 6px) max(10px, env(safe-area-inset-bottom, 0px) + 6px); }
+  .welcome-card { width: min(480px, 100%); padding: 18px 22px; }
+  .welcome-card h1 { margin: 8px 0 4px; font-size: 30px; }
+  .welcome-card > p { margin-bottom: 12px; font-size: 11px; }
+  .greeting-form label { margin-bottom: 5px; }
+  .greeting-form input, .greeting-submit { height: 40px; }
   .audio-player { right: max(12px, env(safe-area-inset-right, 0px) + 8px); bottom: max(10px, env(safe-area-inset-bottom, 0px) + 6px); width: min(270px, calc(100vw - 24px)); }
   .audio-track-list { max-height: 42vh; }
 }

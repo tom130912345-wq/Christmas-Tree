@@ -133,8 +133,13 @@
         const rand = mulberry32(11);
         const R = (a, b) => a + rand() * (b - a);
         const pick = s => s[Math.floor(rand() * s.length)];
-        const S = Math.max(0.3, Math.min((H - 10) / 29.6, (W / 2 - 3) / (GR * ASPECT * 1.15), 4.4));
-        const sc = { W, H, S, cx: W / 2, oy: H - 4 - Math.round(4.4 * S), srows: H - 3, strand: [], snow: [], sky: [] };
+        // Fit vertically first, then compress the horizontal projection on portrait screens.
+        // This keeps the tree tall and centered instead of shrinking it to the phone's narrow width.
+        const fitY = Math.max(0.3, (H - 10) / 29.6);
+        const fitX = Math.max(0.3, (W / 2 - 3) / (GR * ASPECT * 1.15));
+        const S = Math.min(fitY, 4.4);
+        const horizontalScale = Math.min(1, fitX / S);
+        const sc = { W, H, S, horizontalScale, cx: W / 2, oy: H - 4 - Math.round(4.4 * S), srows: H - 3, strand: [], snow: [], sky: [] };
 
         const raw = [];
         // kind: 0 = chiếu sáng PBR-lite đầy đủ, 1 = tự phát sáng/cố định
@@ -455,8 +460,8 @@
     let pitch = 0.28, zoom = 1.0, manualLedMode = -1;
 
     function render(t, ang, dtf) {
-        const { W, H, S, cx, oy, srows, P, strand, nBulbs, bulbAt, on, bcolIdx, sdirs, snow, sky } = scene;
-        const Sz = S * zoom, k = ASPECT * Sz;
+        const { W, H, S, horizontalScale, cx, oy, srows, P, strand, nBulbs, bulbAt, on, bcolIdx, sdirs, snow, sky } = scene;
+        const Sz = S * zoom, k = ASPECT * Sz * horizontalScale;
         const c = Math.cos(ang), s = Math.sin(ang);
         const CP = Math.cos(pitch), SP = Math.sin(pitch);
         const f = Math.floor(t * 24);
@@ -830,6 +835,10 @@
     const audioTrackList = document.getElementById('audio-track-list');
     const audioTrackTitle = document.getElementById('current-track-title');
     const audioTrackCount = document.getElementById('audio-track-count');
+    const welcomeScreen = document.getElementById('welcome-screen');
+    const greetingForm = document.getElementById('greeting-form');
+    const guestNameInput = document.getElementById('guest-name');
+    const personalGreeting = document.getElementById('personal-greeting');
     const fallbackTracks = [
         { title: 'Last Christmas', file: 'last-christmas.m4a' },
         { title: 'sound', file: 'sound.mp3' }
@@ -935,13 +944,31 @@
         holidayMusic.addEventListener('error', syncAudioPlayer);
 
         renderAudioTracks();
+        if (audioTracks[currentTrackIndex]) {
+            holidayMusic.src = `assets/audio/${encodeURIComponent(audioTracks[currentTrackIndex].file)}`;
+            holidayMusic.load();
+        }
         syncAudioPlayer();
-        holidayMusic.play().catch(() => syncAudioPlayer());
 
-        // Trình duyệt chặn autoplay có tiếng thì tự thử lại ở tương tác đầu tiên ngoài trình phát.
-        document.addEventListener('pointerdown', event => {
-            if (!audioPlayer.contains(event.target) && holidayMusic.paused) holidayMusic.play().catch(() => {});
-        }, { once: true, passive: true });
+        greetingForm.addEventListener('submit', event => {
+            event.preventDefault();
+            const name = guestNameInput.value.trim();
+            if (!name) { guestNameInput.focus(); return; }
+
+            personalGreeting.textContent = `Giáng sinh an lành, ${name}!`;
+            personalGreeting.hidden = false;
+            welcomeScreen.classList.add('is-leaving');
+            document.body.classList.add('greeting-started');
+            audioPlayer.hidden = false;
+
+            setTimeout(() => { welcomeScreen.hidden = true; }, 420);
+            setTimeout(() => {
+                personalGreeting.hidden = true;
+                document.body.classList.remove('greeting-started');
+            }, 6200);
+
+            holidayMusic.play().catch(() => syncAudioPlayer());
+        });
 
         fetch('assets/audio/playlist.json')
             .then(response => response.ok ? response.json() : Promise.reject())
@@ -951,6 +978,7 @@
                     .map(track => ({ title: String(track.title || track.file.replace(/\.[^.]+$/, '')), file: track.file }));
                 if (!tracks.length) return;
                 const selected = audioTracks[currentTrackIndex]?.file;
+                const wasPlaying = !holidayMusic.paused && !holidayMusic.ended;
                 audioTracks = tracks;
                 const preservedIndex = audioTracks.findIndex(track => track.file === selected);
                 currentTrackIndex = preservedIndex >= 0 ? preservedIndex : 0;
@@ -959,7 +987,7 @@
                 if (audioTracks[currentTrackIndex].file !== selected) {
                     holidayMusic.src = `assets/audio/${encodeURIComponent(audioTracks[currentTrackIndex].file)}`;
                     holidayMusic.load();
-                    holidayMusic.play().catch(() => syncAudioPlayer());
+                    if (wasPlaying) holidayMusic.play().catch(() => syncAudioPlayer());
                 }
             })
             .catch(() => {});
