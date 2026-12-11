@@ -780,14 +780,14 @@
     const TITLE_PALETTE = [[255, 76, 100], [91, 166, 255], [255, 220, 72], [255, 250, 235]];
     function drawAsciiGreeting(W, H, t) {
         if (t < STAR_AT) return;
-        const narrow = W < 91 || window.innerWidth < 560;
+        const narrow = W < 91;
         const lines = narrow ? ASCII_TALL_LINES : ASCII_WIDE_LINES;
         let maxWidth = 0;
         for (let l = 0; l < lines.length; l++) maxWidth = Math.max(maxWidth, lines[l].length * 6 - 1);
         const scale = Math.min(1, (W - 2) / maxWidth);
         const cell = Math.max(1, Math.floor(scale));
         const lineH = 5 * cell + cell;
-        const top = Math.max(1, Math.floor(H * .035));
+        const top = Math.max(1, Math.floor(H * .015));
         const time = t - STAR_AT;
         const reveal = Math.min(maxWidth + 2, time * (maxWidth / 1.45));
         for (let l = 0; l < lines.length; l++) {
@@ -1245,10 +1245,9 @@
             if (!name) { guestNameInput.focus(); return; }
             storage.set('name', name);
 
-            const greeting = `Giáng sinh an lành, ${name}!`;
-            personalGreeting.textContent = '';
+            const greeting = `Merry Christmas! 🎄❤️ Chúc ${name} có một mùa Giáng sinh thật an lành, ấm áp và tràn ngập niềm vui. Mong rằng những điều tốt đẹp nhất sẽ đến với bạn, mọi dự định đều thuận lợi và luôn có những người tuyệt vời đồng hành trên chặng đường phía trước. Giáng sinh vui vẻ nhé!`;
+            personalGreeting.textContent = greeting;
             personalGreeting.hidden = false;
-            let typed = 0; const typeTimer = setInterval(() => { personalGreeting.textContent = greeting.slice(0, ++typed); if (typed >= greeting.length) clearInterval(typeTimer); }, 42);
             welcomeScreen.classList.add('is-leaving');
             document.body.classList.add('greeting-started');
             audioPlayer.hidden = false;
@@ -1264,10 +1263,7 @@
 
             setTimeout(() => { welcomeScreen.hidden = true; }, 420);
             setTimeout(() => audioToggle.focus({ preventScroll: true }), 460);
-            setTimeout(() => {
-                personalGreeting.hidden = true;
-                document.body.classList.remove('greeting-started');
-            }, 6200);
+            setTimeout(() => document.body.classList.remove('greeting-started'), 800);
 
         });
 
@@ -1417,7 +1413,6 @@
         if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items[items.length - 1].focus(); }
         else if (!e.shiftKey && document.activeElement === items[items.length - 1]) { e.preventDefault(); items[0].focus(); }
     });
-    personalGreeting?.addEventListener('click', () => { personalGreeting.hidden = true; document.body.classList.remove('greeting-started'); });
     app.scene = { start: startScene, toast: showToast, queueFrame };
     app.audio = audioActions;
 })();
