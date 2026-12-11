@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cây thông Noel ASCII 3D</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="aurora" aria-hidden="true"></canvas>
+  <canvas id="tree" aria-label="Cây thông Noel ASCII 3D đang xoay, có đèn LED, hộp quà và tuyết rơi" role="img"></canvas>
+  <header class="scene-title" aria-label="Đêm Giáng Sinh">
+    <span class="scene-title__eyebrow"><span class="scene-title__sparkle">✦</span> MÙA LỄ HỘI</span>
+    <h1>Đêm Giáng Sinh</h1>
+    <p>Mong bình an và những điều ấm áp luôn bên bạn</p>
+  </header>
+  <footer class="scene-footer">
+    <span class="scene-footer__eyebrow">GỬI BẠN MỘT LỜI CHÚC</span>
+    <p>Giáng sinh vui vẻ <span aria-hidden="true">✦</span> Merry Christmas</p>
+  </footer>
+  <section class="audio-player" id="audio-player" aria-label="Trình phát nhạc">
+    <div class="audio-player__bar">
+      <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Phát nhạc" title="Phát nhạc">
+        <svg class="audio-toggle__play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.8c0-.8.9-1.3 1.6-.9l9.1 5.4a1 1 0 0 1 0 1.7l-9.1 5.4c-.7.4-1.6-.1-1.6-.9V5.8Z" fill="currentColor"/></svg>
+        <svg class="audio-toggle__pause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h3.8v14H7zM13.2 5H17v14h-3.8z" fill="currentColor"/></svg>
+      </button>
+      <button class="audio-track-trigger" id="audio-list-toggle" type="button" aria-expanded="false" aria-controls="audio-playlist">
+        <span class="audio-equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="audio-track-trigger__labels"><span class="audio-track-trigger__eyebrow">NHẠC NỀN</span><span class="audio-track-trigger__title" id="current-track-title">Last Christmas</span></span>
+        <svg class="audio-track-trigger__chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"/></svg>
+      </button>
+    </div>
+    <div class="audio-playlist" id="audio-playlist" hidden>
+      <div class="audio-playlist__heading"><span>Âm thanh</span><span id="audio-track-count">0 BÀI</span></div>
+      <div class="audio-track-list" id="audio-track-list" role="listbox" aria-label="Chọn âm thanh"></div>
+    </div>
+  </section>
+  <audio id="holiday-music" src="assets/audio/last-christmas.m4a" autoplay loop preload="auto" playsinline></audio>
+  <script src="js/script.js"></script>
+</body>
+</html>

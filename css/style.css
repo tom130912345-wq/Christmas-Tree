@@ -1,0 +1,258 @@
+:root {
+  color-scheme: dark;
+  --night-top: #030616;
+  --night-bottom: #101d43;
+  --snow: #e9eefc;
+  --gold: #f3d98b;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  color: var(--snow);
+  background: linear-gradient(180deg, var(--night-top), var(--night-bottom));
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+body::after {
+  position: fixed;
+  z-index: 2;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 48%, transparent 25%, rgba(3, 6, 22, .2) 73%, rgba(3, 6, 22, .62) 130%),
+    linear-gradient(180deg, rgba(3, 6, 22, .34), transparent 24%, transparent 78%, rgba(3, 6, 22, .22));
+}
+
+#aurora, #tree {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#aurora { z-index: 0; pointer-events: none; }
+
+#tree {
+  z-index: 1;
+  cursor: crosshair;
+  touch-action: none;
+  filter: drop-shadow(0 12px 28px rgba(35, 255, 178, .08));
+}
+
+#tree.dragging { cursor: grabbing; }
+
+.scene-title {
+  position: fixed;
+  z-index: 3;
+  top: clamp(22px, 5vh, 52px);
+  left: clamp(22px, 5vw, 64px);
+  max-width: min(420px, calc(100vw - 44px));
+  pointer-events: none;
+  animation: arrive .9s cubic-bezier(.2, .75, .25, 1) both;
+}
+
+.scene-title__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: rgba(233, 238, 252, .67);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .24em;
+}
+
+.scene-title__sparkle { color: var(--gold); font-size: 15px; }
+
+.scene-title h1 {
+  margin: 11px 0 5px;
+  color: #fff8e8;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(30px, 4.2vw, 54px);
+  font-weight: 400;
+  letter-spacing: -.045em;
+  line-height: 1.03;
+  text-shadow: 0 2px 28px rgba(243, 217, 139, .22);
+}
+
+.scene-title p {
+  margin: 10px 0 0;
+  color: rgba(233, 238, 252, .7);
+  font-size: clamp(11px, 1.2vw, 13px);
+  font-weight: 350;
+  letter-spacing: .025em;
+}
+
+.scene-footer {
+  position: fixed;
+  z-index: 3;
+  bottom: clamp(21px, 4vh, 38px);
+  left: clamp(22px, 5vw, 64px);
+  pointer-events: none;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .6);
+}
+
+.scene-footer__eyebrow {
+  color: rgba(233, 238, 252, .76);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .18em;
+}
+
+.scene-footer p {
+  margin: 7px 0 0;
+  color: #fff8e8;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(14px, 1.6vw, 18px);
+  letter-spacing: .015em;
+}
+
+.scene-footer p span { padding: 0 7px; color: var(--gold); font-size: 11px; }
+
+.audio-player {
+  position: fixed;
+  z-index: 3;
+  right: clamp(16px, 3vw, 34px);
+  bottom: clamp(16px, 3vh, 28px);
+  width: min(304px, calc(100vw - 32px));
+  color: var(--snow);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.audio-player__bar, .audio-playlist {
+  overflow: hidden;
+  border: 1px solid rgba(226, 235, 255, .14);
+  background: linear-gradient(145deg, rgba(18, 29, 62, .92), rgba(7, 13, 34, .94));
+  box-shadow: 0 16px 50px rgba(0, 0, 0, .34), inset 0 1px rgba(255, 255, 255, .06);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.audio-player__bar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 7px;
+  border-radius: 18px;
+}
+
+.audio-toggle, .audio-track-trigger, .audio-track {
+  color: inherit;
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+}
+
+.audio-toggle {
+  display: grid;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 13px;
+  color: #091629;
+  background: linear-gradient(145deg, #f9e8af, #d8b86e);
+  box-shadow: 0 3px 16px rgba(243, 217, 139, .2);
+  transition: transform .18s ease, filter .18s ease;
+}
+
+.audio-toggle:hover { transform: translateY(-1px); filter: brightness(1.08); }
+.audio-toggle:active { transform: scale(.96); }
+.audio-toggle svg { width: 19px; height: 19px; }
+
+.audio-track-trigger {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 9px;
+  border-radius: 12px;
+  text-align: left;
+  background: transparent;
+  transition: background .18s ease;
+}
+
+.audio-track-trigger:hover, .audio-track:hover { background: rgba(255, 255, 255, .07); }
+.audio-track-trigger__labels { display: grid; min-width: 0; gap: 3px; }
+.audio-track-trigger__eyebrow { color: rgba(226, 235, 255, .78); font-size: 9px; font-weight: 700; letter-spacing: .16em; }
+.audio-track-trigger__title { overflow: hidden; color: #fff; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.audio-track-trigger__chevron { width: 17px; height: 17px; margin-left: auto; color: rgba(226, 235, 255, .56); transition: transform .2s ease; }
+.audio-track-trigger[aria-expanded="true"] .audio-track-trigger__chevron { transform: rotate(180deg); }
+
+.audio-equalizer { display: flex; width: 15px; height: 18px; align-items: center; justify-content: center; gap: 2px; color: #8bf3cd; }
+.audio-equalizer i { width: 2px; height: 5px; border-radius: 2px; background: currentColor; opacity: .65; }
+.audio-player.is-playing .audio-equalizer i { animation: equalize .75s ease-in-out infinite alternate; opacity: 1; }
+.audio-player.is-playing .audio-equalizer i:nth-child(2) { animation-delay: -.35s; }
+.audio-player.is-playing .audio-equalizer i:nth-child(3) { animation-delay: -.58s; }
+.audio-player.is-playing .audio-equalizer i:nth-child(4) { animation-delay: -.18s; }
+
+.audio-playlist {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: 100%;
+  padding: 8px;
+  border-radius: 17px;
+  animation: playlist-in .18s ease both;
+}
+
+.audio-playlist[hidden] { display: none; }
+.audio-playlist__heading { display: flex; align-items: center; justify-content: space-between; padding: 8px 9px 10px; color: #f1f4ff; font-family: Georgia, "Times New Roman", serif; font-size: 17px; }
+.audio-playlist__heading span:last-child { color: rgba(216, 228, 250, .45); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 8px; font-weight: 700; letter-spacing: .16em; }
+.audio-track-list { display: grid; gap: 3px; max-height: min(38vh, 260px); overflow-y: auto; }
+
+.audio-track {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 9px;
+  border-radius: 11px;
+  text-align: left;
+  background: transparent;
+  transition: background .18s ease;
+}
+
+.audio-track[aria-selected="true"] { background: rgba(139, 243, 205, .09); }
+.audio-track__disc { display: grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; border: 1px solid rgba(226, 235, 255, .12); border-radius: 9px; color: rgba(226, 235, 255, .7); background: rgba(255, 255, 255, .035); }
+.audio-track[aria-selected="true"] .audio-track__disc { border-color: rgba(139, 243, 205, .28); color: #8bf3cd; }
+.audio-track__disc svg { width: 14px; height: 14px; }
+.audio-track__meta { display: grid; min-width: 0; gap: 3px; }
+.audio-track__name { overflow: hidden; color: rgba(242, 245, 255, .9); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.audio-track__format { color: rgba(226, 235, 255, .68); font-size: 9px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
+.audio-track__check { width: 15px; height: 15px; margin-left: auto; color: #8bf3cd; opacity: 0; }
+.audio-track[aria-selected="true"] .audio-track__check { opacity: 1; }
+
+button:focus-visible { outline: 2px solid #8bf3cd; outline-offset: 3px; }
+
+@keyframes equalize { from { height: 4px; } to { height: 15px; } }
+@keyframes playlist-in { from { opacity: 0; transform: translateY(5px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pulse {
+  50% { opacity: .45; box-shadow: 0 0 5px rgba(139, 243, 205, .35); }
+}
+
+@media (max-width: 600px) {
+  .scene-title { top: 20px; left: 20px; }
+  .scene-title h1 { font-size: 32px; }
+  .scene-title p { max-width: 240px; line-height: 1.5; }
+  .scene-footer { bottom: 82px; left: 16px; }
+  .audio-player { right: 12px; bottom: 12px; width: min(304px, calc(100vw - 24px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
