@@ -144,9 +144,11 @@
         // This keeps the tree tall and centered instead of shrinking it to the phone's narrow width.
         const fitY = Math.max(0.3, (H - 24) / 29.6);
         const fitX = Math.max(0.3, (W / 2 - 3) / (GR * ASPECT * 1.15));
-        const S = Math.min(fitY, 4.4);
+        const isPortrait = H > W;
+        const S = Math.min(fitY, 4.4) * (isPortrait ? 0.96 : 1);
         const horizontalScale = Math.min(1, fitX / S);
-        const sc = { W, H, S, horizontalScale, cx: W / 2, oy: H - 4 - Math.round(4.4 * S), srows: H - 3, strand: [], snow: [], sky: [] };
+        const liftRows = isPortrait ? Math.max(3, Math.round(H * 0.035)) : 0;
+        const sc = { W, H, S, horizontalScale, cx: W / 2, oy: H - 4 - Math.round(4.4 * S) - liftRows, srows: H - 3, strand: [], snow: [], sky: [] };
 
         const raw = [];
         // kind: 0 = chiếu sáng PBR-lite đầy đủ, 1 = tự phát sáng/cố định
@@ -767,18 +769,21 @@
     }
 
     const ASCII_FONT = {
-        A:'010101111101101', C:'011100100100011', H:'101101111101101', I:'111010010010111',
-        M:'100111101101101', R:'110101110101101', S:'011100010001110', T:'111010010010010'
+        A:'0111010001100011111110001', C:'0111110000100001000001111',
+        E:'1111110000111101000011111', H:'1000110001111111000110001',
+        I:'1111100100001000010011111', M:'1000111011101011000110001',
+        R:'1111010001111101010010010', S:'0111110000011100000111110',
+        T:'1111100100001000010000100', Y:'1000101010001000010000100'
     };
     const ASCII_WIDE_LINES = ['MERRY CHRISTMAS'];
     const ASCII_TALL_LINES = ['MERRY', 'CHRISTMAS'];
-    const TITLE_PALETTE = [[255, 211, 113], [255, 244, 205], [255, 255, 247], [158, 247, 211]];
+    const TITLE_PALETTE = [[255, 76, 100], [91, 166, 255], [255, 220, 72], [255, 250, 235]];
     function drawAsciiGreeting(W, H, t) {
         if (t < STAR_AT) return;
-        const narrow = W < 61 || window.innerWidth < 560;
+        const narrow = W < 91 || window.innerWidth < 560;
         const lines = narrow ? ASCII_TALL_LINES : ASCII_WIDE_LINES;
         let maxWidth = 0;
-        for (let l = 0; l < lines.length; l++) maxWidth = Math.max(maxWidth, lines[l].length * 4 - 1);
+        for (let l = 0; l < lines.length; l++) maxWidth = Math.max(maxWidth, lines[l].length * 6 - 1);
         const scale = Math.min(1, (W - 2) / maxWidth);
         const cell = Math.max(1, Math.floor(scale));
         const lineH = 5 * cell + cell;
@@ -786,21 +791,21 @@
         const time = t - STAR_AT;
         const reveal = Math.min(maxWidth + 2, time * (maxWidth / 1.45));
         for (let l = 0; l < lines.length; l++) {
-            const text = lines[l], width = (text.length * 4 - 1) * cell;
+            const text = lines[l], width = (text.length * 6 - 1) * cell;
             const left = Math.floor((W - width) / 2);
             const y0 = top + l * lineH;
             for (let n = 0; n < text.length; n++) {
                 const bits = ASCII_FONT[text[n]];
                 if (!bits) continue;
-                for (let py = 0; py < 5; py++) for (let px = 0; px < 3; px++) {
-                    if (bits[py * 3 + px] !== '1') continue;
-                    const x0 = left + (n * 4 + px) * cell;
+                for (let py = 0; py < 5; py++) for (let px = 0; px < 5; px++) {
+                    if (bits[py * 5 + px] !== '1') continue;
+                    const x0 = left + (n * 6 + px) * cell;
                     const y = y0 + py * cell;
                     const distance = Math.abs((x0 + cell / 2) - W / 2) / Math.max(1, maxWidth / 2);
                     if (distance * (maxWidth / 2) > reveal) continue;
                     const position = Math.max(0, Math.min(.999, (x0 + cell / 2 - left) / Math.max(1, width)));
                     const segment = position * 3, stop = Math.min(2, Math.floor(segment)), mix = segment - stop;
-                    const shimmer = .12 + .12 * (Math.sin(time * 3.2 - position * 8) * .5 + .5);
+                    const shimmer = .08 + .18 * (Math.sin(time * 3.2 - position * 8) * .5 + .5);
                     let red = TITLE_PALETTE[stop][0] + (TITLE_PALETTE[stop + 1][0] - TITLE_PALETTE[stop][0]) * mix;
                     let green = TITLE_PALETTE[stop][1] + (TITLE_PALETTE[stop + 1][1] - TITLE_PALETTE[stop][1]) * mix;
                     let blue = TITLE_PALETTE[stop][2] + (TITLE_PALETTE[stop + 1][2] - TITLE_PALETTE[stop][2]) * mix;
